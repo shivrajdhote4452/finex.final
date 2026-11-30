@@ -1,26 +1,74 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { FinancialProvider } from './context/FinancialContext';
 import { ToastProvider } from './context/ToastContext';
 import { AppShell } from './components/layout/AppShell';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { WelcomeScreen } from './pages/WelcomeScreen';
-import { OnboardingScreen } from './pages/OnboardingScreen';
-import { OverviewScreen } from './pages/OverviewScreen';
-import { MarketsScreen } from './pages/MarketsScreen';
-import { PortfolioScreen } from './pages/PortfolioScreen';
-import { TransactionsScreen } from './pages/TransactionsScreen';
-import { AskFinExScreen } from './pages/AskFinExScreen';
-import { PracticeScreen } from './pages/PracticeScreen';
-import { ChartWorkspaceScreen } from './pages/ChartWorkspaceScreen';
-import { AlertsScreen } from './pages/AlertsScreen';
-import { GoalsScreen } from './pages/GoalsScreen';
-import { SpendingScreen } from './pages/SpendingScreen';
-import { SettingsScreen } from './pages/SettingsScreen';
-import { AdminPortal } from './pages/AdminPortal';
-import { PrivacyPolicyScreen } from './pages/PrivacyPolicyScreen';
-import { TermsOfServiceScreen } from './pages/TermsOfServiceScreen';
 import { apiClient } from './api/client';
+
+const OnboardingScreen = lazy(() =>
+  import('./pages/OnboardingScreen').then((m) => ({ default: m.OnboardingScreen }))
+);
+const OverviewScreen = lazy(() =>
+  import('./pages/OverviewScreen').then((m) => ({ default: m.OverviewScreen }))
+);
+const MarketsScreen = lazy(() =>
+  import('./pages/MarketsScreen').then((m) => ({ default: m.MarketsScreen }))
+);
+const PortfolioScreen = lazy(() =>
+  import('./pages/PortfolioScreen').then((m) => ({ default: m.PortfolioScreen }))
+);
+const TransactionsScreen = lazy(() =>
+  import('./pages/TransactionsScreen').then((m) => ({ default: m.TransactionsScreen }))
+);
+const AskFinExScreen = lazy(() =>
+  import('./pages/AskFinExScreen').then((m) => ({ default: m.AskFinExScreen }))
+);
+const PracticeScreen = lazy(() =>
+  import('./pages/PracticeScreen').then((m) => ({ default: m.PracticeScreen }))
+);
+const ChartWorkspaceScreen = lazy(() =>
+  import('./pages/ChartWorkspaceScreen').then((m) => ({ default: m.ChartWorkspaceScreen }))
+);
+const AlertsScreen = lazy(() =>
+  import('./pages/AlertsScreen').then((m) => ({ default: m.AlertsScreen }))
+);
+const GoalsScreen = lazy(() =>
+  import('./pages/GoalsScreen').then((m) => ({ default: m.GoalsScreen }))
+);
+const SpendingScreen = lazy(() =>
+  import('./pages/SpendingScreen').then((m) => ({ default: m.SpendingScreen }))
+);
+const SettingsScreen = lazy(() =>
+  import('./pages/SettingsScreen').then((m) => ({ default: m.SettingsScreen }))
+);
+const AdminPortal = lazy(() =>
+  import('./pages/AdminPortal').then((m) => ({ default: m.AdminPortal }))
+);
+const PrivacyPolicyScreen = lazy(() =>
+  import('./pages/PrivacyPolicyScreen').then((m) => ({ default: m.PrivacyPolicyScreen }))
+);
+const TermsOfServiceScreen = lazy(() =>
+  import('./pages/TermsOfServiceScreen').then((m) => ({ default: m.TermsOfServiceScreen }))
+);
+
+const RouteLoadingFallback: React.FC = () => (
+  <div
+    style={{
+      minHeight: '40vh',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      color: '#8E8E93',
+      fontSize: '12px',
+      letterSpacing: '0.08em',
+      textTransform: 'uppercase',
+    }}
+  >
+    Loading view...
+  </div>
+);
 import {
   VALID_TABS,
   NavigationTab,
@@ -276,25 +324,35 @@ export const AppContent: React.FC = () => {
   // Priority: If viewing dedicated Admin Portal (/admin or #admin), render outside AppShell
   if (isAdminPortal) {
     return (
-      <AdminPortal
-        onNavigateToApp={() => {
-          if (typeof window !== 'undefined') {
-            window.history.pushState(null, '', '/');
-            window.location.hash = 'overview';
-          }
-          setIsAdminPortal(false);
-          setPublicPage(null);
-        }}
-      />
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <AdminPortal
+          onNavigateToApp={() => {
+            if (typeof window !== 'undefined') {
+              window.history.pushState(null, '', '/');
+              window.location.hash = 'overview';
+            }
+            setIsAdminPortal(false);
+            setPublicPage(null);
+          }}
+        />
+      </Suspense>
     );
   }
 
   // Priority: If viewing a public legal page, render immediately without requiring auth
   if (publicPage === 'privacy') {
-    return <PrivacyPolicyScreen onBack={closePublicPage} />;
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <PrivacyPolicyScreen onBack={closePublicPage} />
+      </Suspense>
+    );
   }
   if (publicPage === 'terms') {
-    return <TermsOfServiceScreen onBack={closePublicPage} />;
+    return (
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <TermsOfServiceScreen onBack={closePublicPage} />
+      </Suspense>
+    );
   }
 
   // Sleek Pure-Black Loading Splash
@@ -335,25 +393,28 @@ export const AppContent: React.FC = () => {
 
   if (authState === 'onboarding') {
     return (
-      <OnboardingScreen
-        onComplete={() => {
-          setCurrentTab('overview');
-          try {
-            localStorage.setItem(STORAGE_KEY_ACTIVE_TAB, 'overview');
-          } catch {}
-          if (typeof window !== 'undefined') {
-            window.location.hash = 'overview';
-          }
-          setAuthState('authenticated');
-        }}
-      />
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <OnboardingScreen
+          onComplete={() => {
+            setCurrentTab('overview');
+            try {
+              localStorage.setItem(STORAGE_KEY_ACTIVE_TAB, 'overview');
+            } catch {}
+            if (typeof window !== 'undefined') {
+              window.location.hash = 'overview';
+            }
+            setAuthState('authenticated');
+          }}
+        />
+      </Suspense>
     );
   }
 
   return (
     <AppShell currentTab={currentTab} onNavigate={handleNavigate}>
       <ErrorBoundary>
-        {currentTab === 'overview' && <OverviewScreen onNavigate={handleNavigate} />}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {currentTab === 'overview' && <OverviewScreen onNavigate={handleNavigate} />}
         {currentTab === 'markets' && <MarketsScreen onNavigate={handleNavigate} initialView="equities" />}
         {currentTab === 'indices' && <MarketsScreen onNavigate={handleNavigate} initialView="indices" />}
         {currentTab === 'charts' && <ChartWorkspaceScreen onNavigate={handleNavigate} />}
@@ -364,7 +425,8 @@ export const AppContent: React.FC = () => {
         {currentTab === 'alerts' && <AlertsScreen />}
         {currentTab === 'goals' && <GoalsScreen />}
         {currentTab === 'spending' && <SpendingScreen />}
-        {currentTab === 'settings' && <SettingsScreen onSignOut={handleSignOut} />}
+          {currentTab === 'settings' && <SettingsScreen onSignOut={handleSignOut} />}
+        </Suspense>
       </ErrorBoundary>
     </AppShell>
   );
