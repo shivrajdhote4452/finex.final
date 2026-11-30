@@ -136,12 +136,80 @@ class AIOrchestrator:
 
         # 3. Personal portfolio inquiry (e.g. "my portfolio", "my holdings", "my concentration")
         if any(
-            w in q_lower for w in ["my portfolio", "my holdings", "my allocation", "my concentration", "my positions"]
+            w in q_lower
+            for w in [
+                "my portfolio",
+                "my holdings",
+                "my allocation",
+                "my concentration",
+                "my positions",
+                "my cash",
+                "my stocks",
+                "portfolio summary",
+                "mera portfolio",
+                "meri holdings",
+            ]
         ):
             return AIIntent.PORTFOLIO_INQUIRY
 
         # 4. Financial education (default for learning queries)
         return AIIntent.FINANCIAL_EDUCATION
+
+    async def _build_user_portfolio_context(
+        self,
+        user_id: Optional[str],
+        db: Optional[AsyncSession],
+    ) -> Optional[str]:
+        """Load read-only virtual paper account cash & equity holdings for AI grounding."""
+        if not user_id or db is None:
+            return None
+        try:
+            from backend.app.models.paper_trading import PaperAccount, PaperPosition
+            from sqlalchemy import select
+
+            acct_res = await db.execute(select(PaperAccount).where(PaperAccount.user_id == user_id))
+            acct = acct_res.scalars().first()
+            if not acct:
+                return None
+
+            pos_res = await db.execute(
+                select(PaperPosition).where(
+                    PaperPosition.account_id == acct.id,
+                    PaperPosition.quantity > 0,
+                )
+            )
+            positions = pos_res.scalars().all()
+            cash = float(acct.current_cash or 0)
+            currency_sym = "$" if (acct.currency or "INR").upper() == "USD" else "₹"
+
+            if not positions:
+                return (
+                    f"Virtual Cash Balance: {currency_sym}{cash:,.2f} ({acct.currency})\n"
+                    "Active Equity Holdings: None (0 open positions)."
+                )
+
+            total_cost = sum(float(p.quantity or 0) * float(p.average_buy_price or 0) for p in positions)
+            lines = [
+                f"Virtual Cash Balance: {currency_sym}{cash:,.2f} ({acct.currency})",
+                f"Total Invested Equity Cost Basis: {currency_sym}{total_cost:,.2f}",
+                "Active Equity Holdings:",
+            ]
+            for p in sorted(
+                positions,
+                key=lambda x: float(x.quantity or 0) * float(x.average_buy_price or 0),
+                reverse=True,
+            ):
+                qty = float(p.quantity or 0)
+                avg_cost = float(p.average_buy_price or 0)
+                cost_val = qty * avg_cost
+                weight = (cost_val / total_cost * 100.0) if total_cost > 0 else 0.0
+                lines.append(
+                    f"- {p.symbol}: {qty:g} shares @ avg buy {currency_sym}{avg_cost:,.2f} "
+                    f"(cost basis {currency_sym}{cost_val:,.2f}, {weight:.1f}% of invested equity)"
+                )
+            return "\n".join(lines)
+        except Exception:
+            return None
 
     async def answer_query(
         self,
@@ -149,6 +217,7 @@ class AIOrchestrator:
         conversation_id: Optional[str] = None,
         correlation_id: Optional[str] = None,
         db: Optional[AsyncSession] = None,
+        user_id: Optional[str] = None,
     ) -> OrchestrationResponse:
         t0 = time.perf_counter()
         cid = correlation_id or str(uuid.uuid4())
@@ -209,6 +278,56 @@ class AIOrchestrator:
                 is_fallback=False,
                 legal_disclaimer=STATUTORY_DISCLAIMER,
             )
+
+        # Handle Personal Portfolio Inquiries grounded in user's virtual paper account
+        if intent == AIIntent.PORTFOLIO_INQUIRY:
+            portfolio_ctx = await self._build_user_portfolio_context(user_id, db)
+            if portfolio_ctx:
+                try:
+                    from backend.app.domain.ai_assistant import ai_assistant
+
+                    if ai_assistant.is_llm_ready():
+                        sys_prompt = (
+                            "You are AskFinEx, FinEx's educational AI financial assistant for Indian Equities (NSE).\n"
+                            "The user is asking about their personal virtual paper-trading portfolio. "
+                            "Ground your answer strictly in the verified virtual portfolio snapshot below (do NOT invent any prices or holdings):\n\n"
+                            f"{portfolio_ctx}\n\n"
+                            "Guidelines:\n"
+                            "- Summarize their virtual cash, active holdings, cost-basis weights, and any concentration observations.\n"
+                            "- Keep formatting clean Markdown (no raw HTML <br> tags or 【...】 citation markers).\n"
+                            "- Maintain strict SEBI educational compliance: this is virtual paper trading, not personalized financial advice."
+                        )
+                        ai_reply = await ai_assistant.call_llm_api(query, sys_prompt)
+                        if ai_reply:
+                            latency = (time.perf_counter() - t0) * 1000.0
+                            return OrchestrationResponse(
+                                message_id=msg_id,
+                                conversation_id=conv_id,
+                                correlation_id=cid,
+                                intent=AIIntent.PORTFOLIO_INQUIRY,
+                                headline="Your Virtual Portfolio Summary",
+                                content=clean_orchestrated_response_text(ai_reply),
+                                citations=[],
+                                latency_ms=round(latency, 2),
+                                is_fallback=False,
+                                legal_disclaimer=STATUTORY_DISCLAIMER,
+                            )
+                except Exception:
+                    pass
+
+                latency = (time.perf_counter() - t0) * 1000.0
+                return OrchestrationResponse(
+                    message_id=msg_id,
+                    conversation_id=conv_id,
+                    correlation_id=cid,
+                    intent=AIIntent.PORTFOLIO_INQUIRY,
+                    headline="Your Virtual Portfolio Summary",
+                    content=f"Here is your current verified virtual paper-trading snapshot:\n\n{portfolio_ctx}",
+                    citations=[],
+                    latency_ms=round(latency, 2),
+                    is_fallback=False,
+                    legal_disclaimer=STATUTORY_DISCLAIMER,
+                )
 
         # Handle Technical Screening Queries (e.g. "best stock for tomorrow")
         screening_phrases = [
