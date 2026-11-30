@@ -800,6 +800,31 @@ class ApiClient {
       }>(`/market/quotes/${encodeURIComponent(symbol)}`);
     },
 
+    getQuotesBatch: async (symbols?: string[]) => {
+      const q = symbols && symbols.length > 0 ? `?symbols=${encodeURIComponent(symbols.join(','))}` : '';
+      return this.request<{
+        quotes: Record<
+          string,
+          {
+            canonical_id: string;
+            symbol: string;
+            price: string | number;
+            currency: string;
+            observed_at: string;
+            ingested_at: string;
+            source: string;
+            served_from_cache: boolean;
+            is_delayed: boolean;
+            is_stale: boolean;
+            data_status: string;
+          }
+        >;
+        unavailable: string[];
+        count: number;
+        market_open: boolean;
+      }>(`/market/quotes/batch${q}`);
+    },
+
     getIndices: async (options?: { category?: string; tier?: number }) => {
       const q = new URLSearchParams();
       if (options?.category) q.set('category', options.category);
