@@ -101,6 +101,76 @@ async def search_market_instruments(
     )
 
 
+@router.get("/quotes/batch")
+async def get_instrument_quotes_batch(
+    request: Request,
+    symbols: Optional[str] = Query(
+        None,
+        description="Comma-separated list of symbols (defaults to all active instruments)",
+    ),
+    provider: AbstractMarketDataProvider = Depends(get_market_data_provider),
+):
+    """Fetch verified quotes for multiple instruments in one concurrent batch without 404 errors."""
+    cid = getattr(request.state, "correlation_id", None)
+    if symbols:
+        raw_list = [
+            s.upper().replace(".NS", "").replace("NSE:", "").strip()
+            for s in symbols.split(",")
+            if s.strip()
+        ]
+    else:
+        insts = await provider.search_instruments("")
+        raw_list = [
+            str(i.get("symbol", "")).upper().replace(".NS", "").replace("NSE:", "").strip()
+            for i in insts
+            if i.get("symbol")
+        ]
+
+    seen = set()
+    clean_symbols = []
+    for s in raw_list:
+        if s and s not in seen:
+            seen.add(s)
+            clean_symbols.append(s)
+    clean_symbols = clean_symbols[:60]
+
+    async def _safe_quote(sym: str):
+        try:
+            return sym, await provider.get_latest_quote(sym)
+        except Exception:
+            return sym, None
+
+    results = await asyncio.gather(*(_safe_quote(sym) for sym in clean_symbols))
+    market_is_open = is_nse_market_open()
+    quotes = {}
+    unavailable = []
+    for sym, quote in results:
+        if not quote:
+            unavailable.append(sym)
+            continue
+        data = quote.model_dump(mode="json")
+        data["clean_symbol"] = sym
+        data["ltp"] = float(quote.price)
+        data["freshness"] = (
+            "LIVE"
+            if (getattr(quote, "data_status", "fresh") == "fresh" and market_is_open and not quote.served_from_cache)
+            else ("CLOSED" if not market_is_open else "END_OF_DAY")
+        )
+        data["market_open"] = market_is_open
+        data["served_from_cache"] = quote.served_from_cache
+        quotes[sym] = data
+
+    return create_response_envelope(
+        data={
+            "quotes": quotes,
+            "unavailable": unavailable,
+            "count": len(quotes),
+            "market_open": market_is_open,
+        },
+        correlation_id=cid,
+    )
+
+
 @router.get("/quotes/{symbol}")
 async def get_instrument_quote(
     request: Request,

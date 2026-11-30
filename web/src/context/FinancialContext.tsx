@@ -378,40 +378,37 @@ export const FinancialProvider: React.FC<{ children: ReactNode }> = ({ children 
   const refreshMarketData = useCallback(async () => {
     try {
       const instRes = await apiClient.market.getInstruments();
-      if (instRes && instRes.instruments) {
-        for (const inst of instRes.instruments) {
-          try {
-            const q = await apiClient.market.getQuote(inst.symbol);
-            if (q) {
-              setMarketQuotes((prev) => {
-                const existing = prev[inst.symbol] || {
-                  symbol: inst.symbol,
-                  name: inst.name,
-                  price: Number(q.price),
-                  changeVal: 0,
-                  changePct: 0,
-                  isPositive: true,
-                  high: Number(q.price),
-                  low: Number(q.price),
-                  volume: '10.0M',
-                };
-                return {
-                  ...prev,
-                  [inst.symbol]: {
-                    ...existing,
-                    price: Number(q.price),
-                    source: q.source,
-                    observedAt: q.observed_at,
-                    isDelayed: q.is_delayed,
-                    isStale: q.is_stale,
-                  },
-                };
-              });
-            }
-          } catch {
-            // quote unavailable for this instrument
+      if (instRes && instRes.instruments && instRes.instruments.length > 0) {
+        const symbols = instRes.instruments.map((inst) => inst.symbol);
+        const batchRes = await apiClient.market.getQuotesBatch(symbols);
+        const batchQuotes = batchRes?.quotes || {};
+        setMarketQuotes((prev) => {
+          const next = { ...prev };
+          for (const inst of instRes.instruments) {
+            const q = batchQuotes[inst.symbol];
+            if (!q) continue;
+            const existing = next[inst.symbol] || {
+              symbol: inst.symbol,
+              name: inst.name,
+              price: Number(q.price),
+              changeVal: 0,
+              changePct: 0,
+              isPositive: true,
+              high: Number(q.price),
+              low: Number(q.price),
+              volume: '10.0M',
+            };
+            next[inst.symbol] = {
+              ...existing,
+              price: Number(q.price),
+              source: q.source,
+              observedAt: q.observed_at,
+              isDelayed: q.is_delayed,
+              isStale: q.is_stale,
+            };
           }
-        }
+          return next;
+        });
       }
     } catch {
       // offline / fallback

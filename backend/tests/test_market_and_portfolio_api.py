@@ -210,3 +210,16 @@ def test_deterministic_portfolio_calculation_isolated():
     assert res.total_market_value == Decimal("25000.00")
     assert res.total_cost_basis == Decimal("23500.00")
     assert res.total_unrealized_pnl == Decimal("2000.00")
+
+
+@pytest.mark.asyncio
+async def test_market_quotes_batch_endpoint_handles_available_and_unavailable_symbols(app):
+    """Verify GET /api/v1/market/quotes/batch returns quotes for valid symbols and lists unavailable ones without 404."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        res = await client.get("/api/v1/market/quotes/batch?symbols=RELIANCE,UNKNOWN_FAKE_SYM")
+        assert res.status_code == 200
+        payload = res.json()["data"]
+        assert "quotes" in payload
+        assert "unavailable" in payload
+        assert "UNKNOWN_FAKE_SYM" in payload["unavailable"]
+        assert payload["count"] == len(payload["quotes"])
