@@ -1,18 +1,106 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { apiClient } from '../api/client';
 import { useFinancial } from '../context/FinancialContext';
+import { useToast } from '../context/ToastContext';
+
+interface AlertRuleItem {
+  id: string;
+  rule_type: string;
+  symbol: string | null;
+  comparison_operator: string;
+  threshold_value: number;
+  threshold_unit: string;
+  is_active: boolean;
+  last_triggered_at?: string | null;
+}
 
 export const AlertsScreen: React.FC = () => {
-  const { notifications, markAllNotificationsRead, addNotification, marketQuotes, totalHoldingsValue } = useFinancial();
+  const { notifications, markAllNotificationsRead, addNotification, marketQuotes, totalHoldingsValue, refreshAccount } = useFinancial();
+  const { showToast } = useToast();
 
   const [instrument, setInstrument] = useState('RELIANCE');
+  const [ruleType, setRuleType] = useState<'PRICE_ABOVE' | 'PRICE_BELOW'>('PRICE_ABOVE');
   const [threshold, setThreshold] = useState('2600.00');
   const [ruleAdded, setRuleAdded] = useState(false);
+  const [rules, setRules] = useState<AlertRuleItem[]>([]);
+  const [rulesLoading, setRulesLoading] = useState(false);
+  const [savingRule, setSavingRule] = useState(false);
+  const [evaluating, setEvaluating] = useState(false);
 
-  const handleSaveAlert = (e: React.FormEvent) => {
+  const loadRules = useCallback(async () => {
+    setRulesLoading(true);
+    try {
+      const res = await apiClient.alerts.getRules();
+      const list = Array.isArray(res) ? res : (res?.rules ?? []);
+      setRules(list);
+    } catch {
+      // ignore if unauthenticated
+    } finally {
+      setRulesLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadRules();
+  }, [loadRules]);
+
+  const handleSaveAlert = async (e: React.FormEvent) => {
     e.preventDefault();
-    addNotification('Price Rule Created', `Active monitoring: Trigger alert when ${instrument} crosses ₹${threshold}`, 'price');
-    setRuleAdded(true);
-    setTimeout(() => setRuleAdded(false), 2500);
+    const numericThreshold = Number(threshold);
+    if (!Number.isFinite(numericThreshold) || numericThreshold <= 0) {
+      showToast('Please enter a valid positive threshold price.', 'error', 'Invalid Threshold');
+      return;
+    }
+    setSavingRule(true);
+    try {
+      await apiClient.alerts.createRule({
+        rule_type: ruleType,
+        symbol: instrument,
+        comparison_operator: ruleType === 'PRICE_ABOVE' ? '>=' : '<=',
+        threshold_value: numericThreshold,
+        threshold_unit: 'INR',
+        cooldown_minutes: 60,
+      });
+      await loadRules();
+      setRuleAdded(true);
+      setTimeout(() => setRuleAdded(false), 2500);
+      showToast(`Alert rule saved for ${instrument} (${ruleType === 'PRICE_ABOVE' ? '≥' : '≤'} ₹${numericThreshold.toLocaleString('en-IN')}).`, 'success', 'Alert Rule Saved');
+    } catch (err: any) {
+      addNotification('Price Rule Created (Local)', `Trigger alert when ${instrument} crosses ₹${threshold}`, 'price');
+      showToast(err?.message || 'Saved locally; backend sync unavailable.', 'info', 'Alert Notice');
+    } finally {
+      setSavingRule(false);
+    }
+  };
+
+  const handleDeleteRule = async (ruleId: string) => {
+    try {
+      await apiClient.alerts.deleteRule(ruleId);
+      setRules((prev) => prev.filter((r) => r.id !== ruleId));
+      showToast('Alert rule deleted.', 'info', 'Rule Removed');
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to delete alert rule.', 'error', 'Delete Failed');
+    }
+  };
+
+  const handleEvaluateNow = async () => {
+    setEvaluating(true);
+    try {
+      const res = await apiClient.alerts.evaluateRules();
+      await Promise.all([loadRules(), refreshAccount()]);
+      const triggered = res?.triggered_count ?? res?.events_created ?? 0;
+      showToast(
+        triggered > 0
+          ? `${triggered} alert rule(s) triggered against latest market quotes.`
+          : 'All active rules evaluated — no thresholds breached.',
+        triggered > 0 ? 'success' : 'info',
+        'Evaluation Complete'
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to evaluate rules.', 'error', 'Evaluation Failed');
+    } finally {
+      setEvaluating(false);
+    }
   };
 
   return (
@@ -37,8 +125,77 @@ export const AlertsScreen: React.FC = () => {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1.6fr 1fr', gap: '28px', alignItems: 'start' }}>
-        {/* Left Column: Notification Feed */}
-        <div className="glass-card" style={{ padding: '28px' }}>
+        {/* Left Column: Active Rules + Notification Feed */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+          <div className="glass-card" style={{ padding: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-main)', margin: 0 }}>
+                  Active Price Alert Rules ({rules.length})
+                </h3>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  Persisted in PostgreSQL across sessions
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleEvaluateNow}
+                disabled={evaluating || rules.length === 0}
+                className="btn btn-secondary"
+                style={{ padding: '6px 12px', fontSize: '12px' }}
+              >
+                {evaluating ? 'Evaluating...' : 'Evaluate Now'}
+              </button>
+            </div>
+
+            {rulesLoading ? (
+              <div style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '12px 0' }}>
+                Loading saved rules...
+              </div>
+            ) : rules.length === 0 ? (
+              <div style={{ fontSize: '13px', color: 'var(--text-muted)', padding: '12px 0' }}>
+                No persistent price alert rules yet. Create one on the right to monitor an instrument.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {rules.map((r) => (
+                  <div
+                    key={r.id}
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: 'var(--radius-sm)',
+                      backgroundColor: 'var(--bg-subtle)',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: '10px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                      <strong style={{ fontSize: '13px', color: 'var(--text-main)' }}>{r.symbol || 'PORTFOLIO'}</strong>
+                      <span className="badge badge-neutral" style={{ fontSize: '11px' }}>
+                        {r.rule_type.replace(/_/g, ' ')} ({r.comparison_operator} ₹{Number(r.threshold_value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })})
+                      </span>
+                      <span className={r.is_active ? 'badge badge-profit' : 'badge badge-neutral'} style={{ fontSize: '10px' }}>
+                        {r.is_active ? 'ACTIVE' : 'PAUSED'}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteRule(r.id)}
+                      className="btn btn-secondary"
+                      style={{ padding: '4px 10px', fontSize: '11px', color: 'var(--color-loss)' }}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="glass-card" style={{ padding: '28px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
             <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--text-main)' }}>Recent In-App Notifications</h3>
             <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>{notifications.length} Total Alerts</span>
@@ -73,6 +230,7 @@ export const AlertsScreen: React.FC = () => {
                 </span>
               </div>
             ))}
+          </div>
           </div>
         </div>
 
@@ -117,6 +275,29 @@ export const AlertsScreen: React.FC = () => {
 
             <div>
               <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
+                Trigger Condition
+              </label>
+              <select
+                value={ruleType}
+                onChange={(e) => setRuleType(e.target.value as 'PRICE_ABOVE' | 'PRICE_BELOW')}
+                style={{
+                  width: '100%',
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-medium)',
+                  backgroundColor: 'var(--bg-input)',
+                  color: 'var(--text-main)',
+                  fontFamily: 'var(--font-sans)',
+                  fontSize: '13px',
+                }}
+              >
+                <option value="PRICE_ABOVE">Price rises above or equals (≥)</option>
+                <option value="PRICE_BELOW">Price drops below or equals (≤)</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={{ display: 'block', fontSize: '12px', color: 'var(--text-muted)', marginBottom: '6px' }}>
                 Price Threshold (INR)
               </label>
               <input
@@ -152,8 +333,8 @@ export const AlertsScreen: React.FC = () => {
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary" style={{ marginTop: '8px' }}>
-              Save Alert Rule →
+            <button type="submit" disabled={savingRule} className="btn btn-primary" style={{ marginTop: '8px' }}>
+              {savingRule ? 'Saving...' : 'Save Alert Rule →'}
             </button>
           </form>
 
