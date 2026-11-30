@@ -6,9 +6,9 @@ Exposes:
 - GET /ai/portfolios/{id}/explain: Deterministic portfolio concentration and diversification explainer.
 """
 
-from backend.app.adapters.market_data_provider import VERIFIED_OBSERVATIONS
 from backend.app.core.envelope import create_response_envelope
 from backend.app.core.errors import ForbiddenException, NotFoundException
+from backend.app.dependencies import resolve_usable_quotes_async
 from backend.app.domain.company_comparison import compare_securities
 from backend.app.domain.portfolio import calculate_portfolio_valuation
 from backend.app.domain.portfolio_explainer import generate_portfolio_explanation
@@ -65,7 +65,8 @@ async def explain_portfolio_diversification(
     if p["user_id"] != user_id:
         raise ForbiddenException(message="Forbidden: You do not own this portfolio.")
 
-    quotes = {sym: obs["price"] for sym, obs in VERIFIED_OBSERVATIONS.items()}
+    resolved_quotes = await resolve_usable_quotes_async(h["symbol"] for h in p["holdings"])
+    quotes = {sym: q.price for sym, q in resolved_quotes.items()}
     sectors = {
         "RELIANCE": "Energy & Retail",
         "TCS": "Technology",
