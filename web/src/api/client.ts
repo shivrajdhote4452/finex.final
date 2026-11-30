@@ -1323,7 +1323,52 @@ class ApiClient {
   // --- Alerts & Notifications ---
   public alerts = {
     getRules: async () => {
-      return this.request<any[]>('/alerts/rules');
+      return this.request<{
+        rules: Array<{
+          id: string;
+          user_id: string;
+          rule_type: string;
+          symbol: string | null;
+          comparison_operator: string;
+          threshold_value: number;
+          threshold_unit: string;
+          cooldown_minutes: number;
+          is_active: boolean;
+          last_triggered_at?: string | null;
+          created_at?: string | null;
+        }>;
+        total: number;
+      }>('/alerts/rules');
+    },
+
+    createRule: async (payload: {
+      rule_type: 'PRICE_ABOVE' | 'PRICE_BELOW';
+      symbol: string;
+      comparison_operator: '>=' | '<=' | '>' | '<';
+      threshold_value: number;
+      threshold_unit?: string;
+      cooldown_minutes?: number;
+    }) => {
+      return this.request<any>('/alerts/rules', {
+        method: 'POST',
+        body: JSON.stringify({
+          threshold_unit: 'INR',
+          cooldown_minutes: 60,
+          ...payload,
+        }),
+      });
+    },
+
+    deleteRule: async (ruleId: string) => {
+      return this.request<any>(`/alerts/rules/${encodeURIComponent(ruleId)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    evaluateRules: async () => {
+      return this.request<any>('/alerts/evaluate', {
+        method: 'POST',
+      });
     },
 
     getNotifications: async (unreadOnly: boolean = false) => {
