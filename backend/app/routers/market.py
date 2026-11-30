@@ -132,21 +132,40 @@ async def get_instrument_quotes_batch(
 
     async def _safe_quote(sym: str):
         try:
-            return sym, await provider.get_latest_quote(sym)
+            q = await provider.get_latest_quote(sym)
+            if not q:
+                return sym, None, None
+            prev_close = None
+            try:
+                bars = await provider.get_historical_bars(sym, interval="1D", days=7)
+                if bars and len(bars) >= 2:
+                    prev_close = float(bars[-2].close)
+            except Exception:
+                prev_close = None
+            return sym, q, prev_close
         except Exception:
-            return sym, None
+            return sym, None, None
 
     results = await asyncio.gather(*(_safe_quote(sym) for sym in clean_symbols))
     market_is_open = is_nse_market_open()
     quotes = {}
     unavailable = []
-    for sym, quote in results:
+    for sym, quote, prev_close in results:
         if not quote:
             unavailable.append(sym)
             continue
         data = quote.model_dump(mode="json")
+        ltp = float(quote.price)
         data["clean_symbol"] = sym
-        data["ltp"] = float(quote.price)
+        data["ltp"] = ltp
+        if prev_close and prev_close > 0:
+            chg = round(ltp - prev_close, 2)
+            chg_pct = round((chg / prev_close) * 100.0, 2)
+        else:
+            chg = 0.0
+            chg_pct = 0.0
+        data["change"] = chg
+        data["change_pct"] = chg_pct
         data["freshness"] = (
             "LIVE"
             if (getattr(quote, "data_status", "fresh") == "fresh" and market_is_open and not quote.served_from_cache)

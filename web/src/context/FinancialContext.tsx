@@ -398,9 +398,14 @@ export const FinancialProvider: React.FC<{ children: ReactNode }> = ({ children 
               low: Number(q.price),
               volume: '10.0M',
             };
+            const chgVal = Number(q.change ?? 0);
+            const chgPct = Number(q.change_pct ?? 0);
             next[inst.symbol] = {
               ...existing,
               price: Number(q.price),
+              changeVal: Number.isFinite(chgVal) ? chgVal : existing.changeVal,
+              changePct: Number.isFinite(chgPct) ? chgPct : existing.changePct,
+              isPositive: (Number.isFinite(chgPct) ? chgPct : existing.changePct) >= 0,
               source: q.source,
               observedAt: q.observed_at,
               isDelayed: q.is_delayed,
