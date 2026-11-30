@@ -4,6 +4,7 @@ import { NavigationTab } from '../components/layout/AppShell';
 import { RecentTransactions } from '../components/trading/RecentTransactions';
 import { CardSkeleton, TableSkeleton } from '../components/common/Skeleton';
 import { apiClient, OptionPositionItem } from '../api/client';
+import { computeBenchmarkComparison } from '../domain/portfolioBenchmark';
 import { useToast } from '../context/ToastContext';
 
 interface PortfolioScreenProps {
@@ -31,6 +32,10 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
   const [optionsPositions, setOptionsPositions] = useState<OptionPositionItem[]>([]);
   const [isOptionsLoading, setIsOptionsLoading] = useState<boolean>(false);
   const [isSettling, setIsSettling] = useState<boolean>(false);
+  const [niftyBench, setNiftyBench] = useState<{ price: number | null; changePct: number | null }>({
+    price: null,
+    changePct: null,
+  });
 
   const loadOptionsPositions = () => {
     setIsOptionsLoading(true);
@@ -51,6 +56,23 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
 
   useEffect(() => {
     loadOptionsPositions();
+    let active = true;
+    apiClient.market
+      .getIndices({ category: 'headline' })
+      .then((res) => {
+        if (!active || !res?.indices) return;
+        const nifty = res.indices.find((i) => i.symbol === 'NIFTY 50' || i.symbol === 'NIFTY50');
+        if (nifty) {
+          setNiftyBench({
+            price: Number.isFinite(Number(nifty.price)) ? Number(nifty.price) : null,
+            changePct: Number.isFinite(Number(nifty.change_pct)) ? Number(nifty.change_pct) : null,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleSettleOptions = async () => {
@@ -326,6 +348,68 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
               </span>
             </div>
           </div>
+
+          {/* NIFTY 50 Benchmark Comparison Strip */}
+          {(() => {
+            const bench = computeBenchmarkComparison({
+              portfolioDayPct: dayPnLPct,
+              totalHoldingsValue,
+              unrealizedPnL,
+              benchmarkSymbol: 'NIFTY 50',
+              benchmarkPrice: niftyBench.price,
+              benchmarkDayPct: niftyBench.changePct,
+            });
+            const alphaPos = (bench.relativeDayAlphaPct ?? 0) >= 0;
+            return (
+              <div
+                style={{
+                  marginTop: '6px',
+                  padding: '10px 14px',
+                  borderRadius: 'var(--radius-sm)',
+                  backgroundColor: 'rgba(255, 255, 255, 0.025)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  fontSize: '12px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>NIFTY 50 Benchmark:</span>
+                  <span className="tabular-nums" style={{ color: 'var(--text-main)', fontWeight: 700 }}>
+                    {bench.benchmarkPrice !== null
+                      ? bench.benchmarkPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+                      : '—'}
+                  </span>
+                  {bench.benchmarkDayPct !== null && (
+                    <span
+                      className={bench.benchmarkDayPct >= 0 ? 'badge badge-profit' : 'badge badge-loss'}
+                      style={{ fontSize: '11px' }}
+                    >
+                      {bench.benchmarkDayPct >= 0 ? '+' : ''}
+                      {bench.benchmarkDayPct.toFixed(2)}% today
+                    </span>
+                  )}
+                </div>
+                <span
+                  style={{
+                    fontSize: '11.5px',
+                    fontWeight: 600,
+                    color:
+                      bench.relativeDayAlphaPct === null
+                        ? 'var(--text-muted)'
+                        : alphaPos
+                          ? 'var(--color-profit)'
+                          : 'var(--color-loss)',
+                  }}
+                >
+                  {bench.statusLabel}
+                </span>
+              </div>
+            );
+          })()}
         </div>
 
         {/* Right Column: Allocation Donut Chart (Client-side SVG) */}
