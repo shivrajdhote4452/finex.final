@@ -91,9 +91,10 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
   const isDayProfit = dayPnL >= 0;
 
   // Donut chart segments (circumference = 2 * PI * 50 = 314.159)
+  const DONUT_PALETTE = ['#F29A60', '#10B981', '#06B6D4', '#A855F7', '#F59E0B', '#EC4899', '#3B82F6', '#84CC16'];
   const circumference = 314.159;
   let accumulatedPct = 0;
-  const donutSegments = holdings.map((h) => {
+  const donutSegments = holdings.map((h, idx) => {
     const holdingVal = (Number(h.shares) || 0) * (Number(h.currentPrice) || 0);
     const pct = totalHoldingsValue > 0 ? (holdingVal / totalHoldingsValue) * 100 : 0;
     const dash = (pct / 100) * circumference;
@@ -104,7 +105,7 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
       pct,
       dash,
       offset,
-      color: h.color || 'var(--color-primary)',
+      color: DONUT_PALETTE[idx % DONUT_PALETTE.length],
     };
   });
 
@@ -391,18 +392,15 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
             <span style={{ fontSize: '11px', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase' }}>
               Equity Weights
             </span>
-            {holdings.slice(0, 4).map((h) => {
-              const pct = totalHoldingsValue > 0 ? ((h.shares * h.currentPrice) / totalHoldingsValue) * 100 : 0;
-              return (
-                <div key={h.symbol} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '11.5px' }}>
+            {donutSegments.slice(0, 4).map((seg) => (
+                <div key={seg.symbol} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', fontSize: '11.5px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: h.color, display: 'inline-block' }} />
-                    <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>{h.symbol}</span>
+                    <span style={{ width: '8px', height: '8px', borderRadius: '50%', backgroundColor: seg.color, display: 'inline-block' }} />
+                    <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>{seg.symbol}</span>
                   </div>
-                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{pct.toFixed(1)}%</span>
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>{seg.pct.toFixed(1)}%</span>
                 </div>
-              );
-            })}
+              ))}
             {holdings.length > 4 && (
               <span style={{ fontSize: '10.5px', color: 'var(--text-faint)' }}>
                 +{holdings.length - 4} other positions
@@ -563,14 +561,14 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
                           </td>
                           <td style={{ padding: '14px', color: 'var(--text-muted)' }}>{h.assetClass}</td>
                           <td style={{ padding: '14px' }} className="tabular-nums">{h.shares}</td>
-                          <td style={{ padding: '14px' }} className="tabular-nums">₹{h.avgPrice.toLocaleString('en-IN')}</td>
-                          <td style={{ padding: '14px' }} className="tabular-nums">₹{h.currentPrice.toLocaleString('en-IN')}</td>
+                          <td style={{ padding: '14px' }} className="tabular-nums">₹{h.avgPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td style={{ padding: '14px' }} className="tabular-nums">₹{h.currentPrice.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
                           <td style={{ padding: '14px', fontWeight: 600 }} className="tabular-nums">
-                            ₹{curVal.toLocaleString('en-IN')}
+                            ₹{curVal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </td>
                           <td style={{ padding: '14px', textAlign: 'right' }}>
-                            <span className={isPos ? 'badge badge-profit' : 'badge badge-loss'}>
-                              {isPos ? '+' : ''}₹{pnl.toLocaleString('en-IN')}
+                            <span className={isPos ? 'badge badge-profit' : 'badge badge-loss'} style={{ whiteSpace: 'nowrap' }}>
+                              {isPos ? '+' : ''}₹{pnl.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </span>
                           </td>
                           <td style={{ padding: '14px', textAlign: 'right' }}>

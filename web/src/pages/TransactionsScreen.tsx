@@ -44,7 +44,7 @@ export const TransactionsScreen: React.FC = () => {
   const buyCount = ledger.filter((l) => l.type === 'BUY').length;
   const sellOrders = ledger.filter((l) => l.type === 'SELL' && l.realizedPnL !== undefined);
   const winningTrades = sellOrders.filter((l) => (l.realizedPnL || 0) > 0).length;
-  const winRate = sellOrders.length > 0 ? Math.round((winningTrades / sellOrders.length) * 100) : 100;
+  const winRate = sellOrders.length > 0 ? Math.round((winningTrades / sellOrders.length) * 100) : null;
   const simulatedBrokerageSaved = totalTradesCount * 20; // ₹20 flat discount broker fee saved
 
   // Export to CSV function with formula-injection neutralization and RFC-4180 escaping
@@ -151,9 +151,11 @@ export const TransactionsScreen: React.FC = () => {
             Trade Win Rate
           </span>
           <div className="tabular-nums" style={{ fontSize: '28px', fontWeight: 700, color: 'var(--color-accent-cyan)', marginTop: '6px' }}>
-            {winRate}%
+            {winRate !== null ? `${winRate}%` : '—'}
           </div>
-          <span style={{ fontSize: '12px', color: 'var(--text-faint)' }}>Profitable closed sells</span>
+          <span style={{ fontSize: '12px', color: 'var(--text-faint)' }}>
+            {sellOrders.length > 0 ? 'Profitable closed sells' : 'No closed sells yet'}
+          </span>
         </div>
 
         <div className="glass-card" style={{ padding: '20px', border: '1px solid var(--color-virtual-border)' }}>
@@ -278,7 +280,7 @@ export const TransactionsScreen: React.FC = () => {
                               ? 'badge badge-virtual'
                               : 'badge badge-cyan'
                           }
-                          style={{ fontSize: '11px', fontWeight: 700 }}
+                          style={{ fontSize: '11px', fontWeight: 700, whiteSpace: 'nowrap' }}
                         >
                           {entry.type} • {entry.orderType}
                         </span>
@@ -326,7 +328,7 @@ export const TransactionsScreen: React.FC = () => {
                         <button
                           onClick={() => setSelectedNote(entry)}
                           className="btn btn-secondary"
-                          style={{ padding: '4px 10px', fontSize: '11px' }}
+                          style={{ padding: '4px 10px', fontSize: '11px', whiteSpace: 'nowrap' }}
                         >
                           Contract Note →
                         </button>

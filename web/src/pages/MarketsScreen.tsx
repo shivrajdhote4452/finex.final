@@ -22,14 +22,38 @@ const computeSparklinePath = (prices: number[], width = 75, height = 20): string
     .join(' ');
 };
 
+const sparklineCache = new Map<string, string>();
+
 const MarketSparkline: React.FC<{ symbol: string; isPositive: boolean; fallbackPath?: string }> = ({
   symbol,
   isPositive,
   fallbackPath,
 }) => {
-  const [svgPath, setSvgPath] = useState<string | null>(null);
+  const containerRef = React.useRef<SVGSVGElement | null>(null);
+  const [svgPath, setSvgPath] = useState<string | null>(() => sparklineCache.get(symbol) ?? null);
+  const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setIsVisible(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: '120px' }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!isVisible || sparklineCache.has(symbol)) return;
     let active = true;
     const isIndex = symbol.startsWith('NIFTY') || symbol === 'SENSEX' || symbol.includes('INDEX');
     const fetcher = isIndex
@@ -43,7 +67,10 @@ const MarketSparkline: React.FC<{ symbol: string; isPositive: boolean; fallbackP
           if (list && list.length >= 2) {
             const closes = list.map((b: any) => b.close ?? b.c ?? b.open);
             const computed = computeSparklinePath(closes, 75, 20);
-            if (computed) setSvgPath(computed);
+            if (computed) {
+              sparklineCache.set(symbol, computed);
+              setSvgPath(computed);
+            }
           }
         }
       })
@@ -51,13 +78,13 @@ const MarketSparkline: React.FC<{ symbol: string; isPositive: boolean; fallbackP
     return () => {
       active = false;
     };
-  }, [symbol]);
+  }, [symbol, isVisible]);
 
   const activePath = svgPath || fallbackPath || (isPositive ? 'M0,15 L15,10 L30,16 L45,8 L60,11 L75,4' : 'M0,5 L15,8 L30,6 L45,14 L60,12 L75,18');
   const strokeColor = isPositive ? 'var(--color-profit)' : 'var(--color-loss)';
 
   return (
-    <svg width="75" height="20" style={{ overflow: 'visible' }}>
+    <svg ref={containerRef} width="75" height="20" style={{ overflow: 'visible' }}>
       <path
         d={activePath}
         fill="none"
@@ -1682,7 +1709,7 @@ export const MarketsScreen: React.FC<MarketsScreenProps> = ({ onNavigate, initia
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', paddingTop: '10px', borderTop: '1px solid var(--border-subtle)' }}>
                       <div>
                         <div className="tabular-nums" style={{ fontSize: '24px', fontWeight: 800, color: 'var(--text-main)' }}>
-                          ₹{idx.price.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                          {idx.price.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </div>
                         <div style={{ marginTop: '4px' }}>
                           <span className={isPositive ? 'badge badge-profit' : 'badge badge-loss'} style={{ fontSize: '12px' }}>
@@ -1856,7 +1883,7 @@ export const MarketsScreen: React.FC<MarketsScreenProps> = ({ onNavigate, initia
                       </td>
                       <td style={{ padding: '16px' }}>
                         <span className={inst.isPositive ? 'badge badge-profit' : 'badge badge-loss'}>
-                          {inst.isPositive ? '+' : ''}{inst.changePct}%
+                          {Number(inst.changePct) >= 0 ? '+' : ''}{Number(inst.changePct).toFixed(2)}%
                         </span>
                       </td>
                       <td style={{ padding: '16px' }}>
