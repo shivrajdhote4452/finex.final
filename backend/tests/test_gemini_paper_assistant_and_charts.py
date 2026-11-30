@@ -933,7 +933,7 @@ async def test_order_confirmation_safety_exhaustively():
 async def test_live_quote_beats_fixture_and_updates_portfolio_valuation_across_modes(monkeypatch):
     """Verify non-testing and production modes use async live quotes instead of stale ₹2,500 fixtures or frozen cost."""
     import uuid
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
     from decimal import Decimal
     from unittest.mock import patch
 
@@ -962,7 +962,7 @@ async def test_live_quote_beats_fixture_and_updates_portfolio_valuation_across_m
     tok = create_access_token(uid, f"{uid}@example.com", "Quote Selection Tester")
     headers = {"Authorization": f"Bearer {tok}"}
 
-    now_obs = datetime(2026, 11, 26, 9, 58, 36, tzinfo=timezone.utc)
+    now_obs = datetime.now(timezone.utc) - timedelta(minutes=20)
     live_price = Decimal("1396.20")
     outage_mode = False
     stale_db_only = False
@@ -997,7 +997,7 @@ async def test_live_quote_beats_fixture_and_updates_portfolio_valuation_across_m
                 symbol="RELIANCE.NS",
                 price=Decimal("2500.00"),
                 currency="INR",
-                observed_at=datetime(2026, 10, 16, 10, 0, tzinfo=timezone.utc),
+                observed_at=datetime.now(timezone.utc) - timedelta(days=45),
                 ingested_at=datetime.now(timezone.utc),
                 source="nse_official_baseline_snapshot",
                 source_uri="urn:market-data:db:RELIANCE",
