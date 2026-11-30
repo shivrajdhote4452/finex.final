@@ -26,6 +26,7 @@ import { useTheme } from '../context/ThemeContext';
 import {
   formatAllocationSubtotal,
   formatCashBalanceAfter,
+  getProposalSummaryLabel,
   isExecutableProposal,
   shouldRenderProposalCard,
 } from '../domain/chartAssistantHelpers';
@@ -2162,7 +2163,7 @@ export const ChartWorkspaceScreen: React.FC<ChartWorkspaceProps> = () => {
                               📋 Virtual Paper Order Preview ({m.proposal.status})
                             </div>
                             <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                              Budget: {m.proposal.currency}{' '}
+                              {getProposalSummaryLabel(m.proposal)}: {m.proposal.currency}{' '}
                               {typeof m.proposal.total_budget === 'number'
                                 ? m.proposal.total_budget.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
                                 : 'Unavailable'}{' '}

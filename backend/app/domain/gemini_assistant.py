@@ -25,6 +25,7 @@ import httpx
 from backend.app.adapters.market_data_provider import INSTRUMENT_REGISTRY, RealMarketDataProvider
 from backend.app.config import Environment, get_settings
 from backend.app.domain.paper_trading_service import (
+    _POSITIONS_STORE,
     OrderSubmitRequest,
     PaperTradingEngine,
 )
@@ -35,7 +36,7 @@ from backend.app.domain.technical_indicators import (
     calculate_sma,
 )
 from backend.app.models.core import UserProfile
-from backend.app.models.paper_trading import PaperOrder, PaperProposal
+from backend.app.models.paper_trading import PaperOrder, PaperPosition, PaperProposal
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -718,6 +719,21 @@ class GeminiInvestmentAssistant:
             "disclaimer": SIMULATION_DISCLAIMER,
         }
 
+    async def _get_held_quantity_for_symbol(
+        self, account_id: str, symbol: str, db: Optional[AsyncSession] = None
+    ) -> Decimal:
+        """Return caller's authoritative open share quantity for a symbol."""
+        clean_sym = symbol.upper().strip()
+        if db is not None:
+            stmt = select(PaperPosition).where(
+                PaperPosition.account_id == account_id,
+                PaperPosition.symbol == clean_sym,
+            )
+            pos = (await db.execute(stmt)).scalar_one_or_none()
+            return Decimal(str(pos.quantity)) if pos else Decimal("0")
+        pos_dict = _POSITIONS_STORE.get(account_id, {}).get(clean_sym)
+        return Decimal(str(pos_dict["quantity"])) if pos_dict else Decimal("0")
+
     async def tool_create_paper_proposal(
         self,
         user_id: str,
@@ -728,9 +744,22 @@ class GeminiInvestmentAssistant:
         conversation_id: Optional[str] = None,
         db: Optional[AsyncSession] = None,
         requested_quantities: Optional[Dict[str, int]] = None,
+        side: str = "BUY",
     ) -> Dict[str, Any]:
-        """Create a server-validated bounded paper buy/allocation proposal with expiration."""
+        """Create a server-validated bounded paper buy or sell proposal with expiration."""
         import math
+
+        clean_side = str(side or "BUY").upper().strip()
+        if clean_side not in ("BUY", "SELL"):
+            return {
+                "status": "REJECTED",
+                "error": f"Unsupported proposal order side '{side}'. Expected 'BUY' or 'SELL'.",
+                "allocations": [],
+                "total_budget": 0.0,
+                "requested_budget": 0.0,
+                "requires_approval": False,
+                "disclaimer": SIMULATION_DISCLAIMER,
+            }
 
         if not symbols:
             return {
@@ -758,6 +787,17 @@ class GeminiInvestmentAssistant:
         unaffordable_symbols = []
         unavailable_symbols = []
 
+        if clean_side == "SELL" and not requested_quantities:
+            return {
+                "status": "REJECTED",
+                "error": "Sell proposals require a positive whole-share quantity.",
+                "allocations": [],
+                "total_budget": 0.0,
+                "requested_budget": 0.0,
+                "requires_approval": False,
+                "disclaimer": SIMULATION_DISCLAIMER,
+            }
+
         if requested_quantities:
             for sym in symbols:
                 clean_sym = sym.upper().strip()
@@ -772,6 +812,25 @@ class GeminiInvestmentAssistant:
                         "requires_approval": False,
                         "disclaimer": SIMULATION_DISCLAIMER,
                     }
+                if clean_side == "SELL":
+                    held_qty = await self._get_held_quantity_for_symbol(account_id, clean_sym, db=db)
+                    if Decimal(qty) > held_qty:
+                        return {
+                            "status": "INSUFFICIENT_HOLDINGS",
+                            "error": (
+                                f"Insufficient holdings to sell {qty}x {clean_sym}. "
+                                f"You currently hold {float(held_qty):g} share(s) in your virtual portfolio."
+                            ),
+                            "symbol": clean_sym,
+                            "held_quantity": float(held_qty),
+                            "requested_quantity": qty,
+                            "available_cash": round(float(available_cash), 2),
+                            "allocations": [],
+                            "total_budget": 0.0,
+                            "requested_budget": 0.0,
+                            "requires_approval": False,
+                            "disclaimer": SIMULATION_DISCLAIMER,
+                        }
                 q = await self.provider.get_latest_quote(clean_sym)
                 if not q or q.price <= Decimal("0.00") or q.is_stale or q.data_status == "stale":
                     unavailable_symbols.append(clean_sym)
@@ -782,7 +841,7 @@ class GeminiInvestmentAssistant:
                 allocations.append(
                     {
                         "symbol": clean_sym,
-                        "side": "BUY",
+                        "side": clean_side,
                         "quantity": qty,
                         "estimated_price": round(float(price), 2),
                         "estimated_total": round(float(leg_total), 2),
@@ -805,7 +864,7 @@ class GeminiInvestmentAssistant:
                     "disclaimer": SIMULATION_DISCLAIMER,
                 }
 
-            if total_estimated > available_cash:
+            if clean_side == "BUY" and total_estimated > available_cash:
                 return {
                     "status": "INSUFFICIENT_CASH",
                     "error": (
@@ -823,7 +882,8 @@ class GeminiInvestmentAssistant:
             budget_dec = total_estimated
             budget_val = round(float(total_estimated), 2)
             qty_desc = ", ".join(f"{a['quantity']}x {a['symbol']}" for a in allocations)
-            instruction_text = f"Buy {qty_desc} (virtual)"
+            verb = "Sell" if clean_side == "SELL" else "Buy"
+            instruction_text = f"{verb} {qty_desc} (virtual)"
         else:
             if budget is None or not math.isfinite(budget) or budget <= 0:
                 return {
@@ -932,6 +992,7 @@ class GeminiInvestmentAssistant:
         return {
             "proposal_id": proposal_id,
             "status": "PROPOSED",
+            "side": clean_side,
             "symbols": [a["symbol"] for a in allocations],
             "requested_budget": budget_val,
             "total_budget": round(float(total_estimated), 2),
@@ -1022,20 +1083,15 @@ class GeminiInvestmentAssistant:
                     "replayed": True,
                 }
 
-        # Calculate already spent cash by completed legs using exact Decimal arithmetic
+        # Calculate already spent cash by completed BUY legs using exact Decimal arithmetic
         already_spent = sum(
-            Decimal(str(r.get("net_value") or r.get("gross_value", "0.00"))) for r in already_filled_receipts
+            Decimal(str(r.get("net_value") or r.get("gross_value", "0.00")))
+            for r in already_filled_receipts
+            if str(r.get("side") or "BUY").upper() == "BUY"
         )
 
         auth_budget = Decimal(str(prop.requested_budget if prop.requested_budget is not None else prop.total_budget))
         remaining_budget = auth_budget - already_spent
-
-        if remaining_budget <= Decimal("0.00") and len(already_filled_symbols) < len(prop.proposed_allocations):
-            return {
-                "status": "REJECTED",
-                "error": f"Authorized budget of ₹{auth_budget:,.2f} is fully exhausted by completed legs (spent: ₹{already_spent:,.2f}).",
-                "proposal_id": proposal_id,
-            }
 
         # Check unfulfilled legs
         unfulfilled_legs = [leg for leg in prop.proposed_allocations if leg["symbol"] not in already_filled_symbols]
@@ -1052,26 +1108,58 @@ class GeminiInvestmentAssistant:
                 "disclaimer": SIMULATION_DISCLAIMER,
             }
 
-        # Revalidate execution prices & budget for all remaining unfulfilled legs before submitting
-        total_projected_new_cost = Decimal("0.00")
+        has_unfulfilled_buy_legs = any(
+            str(leg.get("side") or "BUY").upper().strip() == "BUY" for leg in unfulfilled_legs
+        )
+        if has_unfulfilled_buy_legs and remaining_budget <= Decimal("0.00"):
+            return {
+                "status": "REJECTED",
+                "error": f"Authorized budget of ₹{auth_budget:,.2f} is fully exhausted by completed legs (spent: ₹{already_spent:,.2f}).",
+                "proposal_id": proposal_id,
+            }
+
+        # Revalidate execution prices & budget/slippage bounds for all remaining unfulfilled legs before submitting
+        total_projected_buy_cost = Decimal("0.00")
         leg_quotes = {}
         for leg in unfulfilled_legs:
             sym = leg["symbol"]
+            leg_side = str(leg.get("side") or "BUY").upper().strip()
+            if leg_side not in ("BUY", "SELL"):
+                return {
+                    "status": "REJECTED",
+                    "error": f"Unsupported order side '{leg_side}' in proposal leg for {sym}.",
+                    "proposal_id": proposal_id,
+                }
             qty = Decimal(str(leg["quantity"]))
             q = await self.provider.get_latest_quote(sym)
             if not q and getattr(self.engine.market_provider, "allow_fixture_fallback", False):
                 q = self.engine.get_market_quote_sync(sym)
             leg_quotes[sym] = q
             if q and q.price and q.price > 0 and not q.is_stale and q.data_status != "stale":
-                proj_cost = (qty * q.price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-                total_projected_new_cost += proj_cost
+                if leg_side == "BUY":
+                    proj_cost = (qty * q.price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+                    total_projected_buy_cost += proj_cost
+                else:
+                    est_price = Decimal(str(leg.get("estimated_price") or "0"))
+                    min_acceptable_price = (est_price * Decimal("0.95")).quantize(
+                        Decimal("0.01"), rounding=ROUND_HALF_UP
+                    )
+                    if est_price > Decimal("0.00") and Decimal(str(q.price)) < min_acceptable_price:
+                        return {
+                            "status": "REJECTED",
+                            "error": (
+                                f"Market price for {sym} (₹{Decimal(str(q.price)):,.2f}) dropped more than 5% below "
+                                f"your previewed sell price (₹{est_price:,.2f}). Please request a fresh sell proposal."
+                            ),
+                            "proposal_id": proposal_id,
+                        }
 
-        # Reject if price increases make the authorized allocation unaffordable
-        if total_projected_new_cost > remaining_budget:
+        # Reject BUY legs if price increases make the authorized allocation unaffordable
+        if has_unfulfilled_buy_legs and total_projected_buy_cost > remaining_budget:
             return {
                 "status": "REJECTED",
                 "error": (
-                    f"Execution cost of remaining legs (₹{total_projected_new_cost:,.2f}) exceeds authorized remaining "
+                    f"Execution cost of remaining legs (₹{total_projected_buy_cost:,.2f}) exceeds authorized remaining "
                     f"budget of ₹{remaining_budget:,.2f} (authorized maximum: ₹{auth_budget:,.2f}, already spent: ₹{already_spent:,.2f}). "
                     f"Market prices have increased. Please request a revised proposal."
                 ),
@@ -1079,7 +1167,7 @@ class GeminiInvestmentAssistant:
                 "authorized_budget": float(auth_budget),
                 "already_spent": float(already_spent),
                 "remaining_budget": float(remaining_budget),
-                "projected_cost": float(total_projected_new_cost),
+                "projected_cost": float(total_projected_buy_cost),
             }
 
         updated_receipts = list(existing_receipts)
@@ -1087,6 +1175,7 @@ class GeminiInvestmentAssistant:
 
         for leg in unfulfilled_legs:
             sym = leg["symbol"]
+            leg_side = str(leg.get("side") or "BUY").upper().strip()
             qty = Decimal(str(leg["quantity"]))
 
             # Stable idempotency key per proposal, leg, and attempt
@@ -1095,10 +1184,10 @@ class GeminiInvestmentAssistant:
 
             order_req = OrderSubmitRequest(
                 symbol=sym,
-                side="BUY",
+                side=leg_side,
                 quantity=qty,
                 order_type="MARKET",
-                max_total_cost=remaining_budget,
+                max_total_cost=remaining_budget if leg_side == "BUY" else None,
                 idempotency_key=stable_idemp_key,
             )
             try:
@@ -1107,8 +1196,9 @@ class GeminiInvestmentAssistant:
                 updated_receipts = [r for r in updated_receipts if r.get("symbol") != sym]
                 updated_receipts.append(receipt_dict)
                 if exec_result.status == "FILLED":
-                    remaining_budget -= exec_result.net_value
-                    already_spent += exec_result.net_value
+                    if leg_side == "BUY":
+                        remaining_budget -= exec_result.net_value
+                        already_spent += exec_result.net_value
                 else:
                     any_failed = True
             except Exception as e:
@@ -1300,7 +1390,22 @@ class GeminiInvestmentAssistant:
 
     @staticmethod
     def _has_sell_intent(p_lower: str, raw_message: str) -> bool:
-        return bool(re.search(r"\bsell\b|\bbech(?:na|ne|o| do| de)?\b", p_lower) or "बेच" in raw_message)
+        """Detect clear English, Hindi, or Hinglish actionable sell requests."""
+        negated = (
+            "do not sell",
+            "don't sell",
+            "dont sell",
+            "not sell",
+            "mat bech",
+            "nahi bech",
+            "नहीं बेच",
+        )
+        if any(n in p_lower or n in raw_message for n in negated):
+            return False
+        return bool(
+            re.search(r"\bsell(?:ing)?\b|\bbech(?:na|ne|o|\s+(?:do|de|dijiye|na|ne))?\b", p_lower)
+            or "बेच" in raw_message
+        )
 
     @staticmethod
     def _is_advisory_research_query(p_lower: str, raw_message: str) -> bool:
@@ -1327,15 +1432,23 @@ class GeminiInvestmentAssistant:
         advisory_phrases = (
             "should i invest",
             "should i buy",
+            "should i sell",
             "is it good to invest",
             "is it good to buy",
+            "is it good to sell",
             "is it safe to invest",
             "worth buying",
+            "worth selling",
             "good time to buy",
+            "good time to sell",
             "kya invest karna chahiye",
             "kya buy karna chahiye",
+            "kya sell karna chahiye",
             "kharidna chahiye",
             "khareedna chahiye",
+            "bechna chahiye",
+            "bech du kya",
+            "bech doon kya",
             "lena chahiye",
             "lene chahiye",
             "chahiye kya",
@@ -1343,7 +1456,7 @@ class GeminiInvestmentAssistant:
             "would you suggest",
             "kya lagta hai",
         )
-        hindi_advisory = ("चाहिए", "कैसा है", "क्या मुझे खरीदना")
+        hindi_advisory = ("चाहिए", "कैसा है", "क्या मुझे खरीदना", "क्या मुझे बेच")
         return (
             p_lower.startswith(advisory_prefixes)
             or any(phrase in p_lower for phrase in advisory_phrases)
@@ -1501,16 +1614,41 @@ class GeminiInvestmentAssistant:
     @staticmethod
     def _format_proposal_preview_reply(proposal: Dict[str, Any], lang: str, is_quantity_order: bool) -> str:
         """Render a bounded virtual paper order preview requiring explicit confirmation."""
+        allocations = proposal.get("allocations", [])
+        is_sell = bool(allocations) and all(str(a.get("side") or "BUY").upper() == "SELL" for a in allocations)
+        total_label_word = "Proceeds" if is_sell else "Total"
         alloc_details = "\n".join(
             [
-                f"- **{a.get('side', 'BUY')} {a['quantity']}x {a['symbol']}** @ ₹{a['estimated_price']:,.2f} (Est. Total: ₹{a['estimated_total']:,.2f})"
-                for a in proposal.get("allocations", [])
+                f"- **{a.get('side', 'BUY')} {a['quantity']}x {a['symbol']}** @ ₹{a['estimated_price']:,.2f} (Est. {total_label_word}: ₹{a['estimated_total']:,.2f})"
+                for a in allocations
             ]
         )
         est_total = proposal.get("estimated_allocation_total")
         est_str = f"₹{float(est_total):,.2f}" if est_total is not None else "Unavailable"
         avail_cash = proposal.get("available_cash")
         cash_note = f"Available virtual cash: ₹{float(avail_cash):,.2f}.\n" if avail_cash is not None else ""
+
+        if is_sell:
+            if lang == "hi":
+                return (
+                    "मैंने आपका **वर्चुअल पेपर SELL ऑर्डर प्रिव्यू** तैयार किया है (अभी कोई ऑर्डर निष्पादित नहीं हुआ है):\n\n"
+                    f"{alloc_details}\n\n"
+                    f"कुल अनुमानित वर्चुअल बिक्री मूल्य: {est_str}\n{cash_note}"
+                    "पुष्टि करने के लिए **'हाँ'** / **'Confirm'** लिखें या **Execute Paper Proposal** बटन दबाएं। (10 मिनट में समाप्त होगा)"
+                )
+            if lang == "hi-Latn":
+                return (
+                    "Maine aapke liye **Virtual Paper SELL Order Preview** taiyar kiya hai (abhi koi order place nahi hua hai):\n\n"
+                    f"{alloc_details}\n\n"
+                    f"Total estimated virtual proceeds: {est_str}\n{cash_note}"
+                    "Kya aap yeh virtual sell order place karna chahte hain? Confirm karne ke liye **'Yes'** / **'Haan'** / **'Confirm'** likhein ya **Execute Paper Proposal** click karein (10 min valid)."
+                )
+            return (
+                "Here is your **Virtual Paper SELL Order Preview** (no order has been placed yet):\n\n"
+                f"{alloc_details}\n\n"
+                f"Total Estimated Proceeds: {est_str} virtual INR\n{cash_note}"
+                "To confirm and execute this virtual sell order, reply **'Yes'** / **'Confirm'** or click **Execute Paper Proposal** (expires in 10 minutes)."
+            )
 
         if lang == "hi":
             header = "मैंने आपका **वर्चुअल पेपर BUY ऑर्डर प्रिव्यू** तैयार किया है (अभी कोई ऑर्डर निष्पादित नहीं हुआ है):"
@@ -1542,16 +1680,31 @@ class GeminiInvestmentAssistant:
         )
 
     @staticmethod
-    def _build_clarification_reply(reason: str, lang: str, symbols: List[str], active_sym: str, extra: str = "") -> str:
+    def _build_clarification_reply(
+        reason: str, lang: str, symbols: List[str], active_sym: str, extra: str = "", side: str = "BUY"
+    ) -> str:
         """Build a concise, localized clarification without executing or creating a proposal."""
         sym_label = ", ".join(symbols) if symbols else active_sym
+        is_sell = str(side or "BUY").upper() == "SELL"
         if reason == "missing_symbol":
+            if is_sell:
+                if lang == "hi":
+                    return f"कृपया बताएं कि आप अपनी कौन-सी होल्डिंग के शेयर वर्चुअल रूप से बेचना चाहते हैं (उदा: **{active_sym}** या **TCS**)?"
+                if lang == "hi-Latn":
+                    return f"Kripya stock symbol confirm karein ki aap apni kis holding ke shares virtual portfolio me bechna chahte hain (jaise **{active_sym}** ya **TCS**)?"
+                return f"Which holding symbol would you like to preview a virtual sell for (for example, **{active_sym}** or **TCS**)?"
             if lang == "hi":
                 return f"कृपया बताएं कि आप कौन-सा शेयर वर्चुअल रूप से खरीदना चाहते हैं (उदा: **{active_sym}** या **TCS**) और कितनी मात्रा में?"
             if lang == "hi-Latn":
                 return f"Kripya stock symbol confirm karein ki aap kaunsa share virtual portfolio me lena chahte hain (jaise **{active_sym}** ya **TCS**)?"
             return f"Which stock symbol would you like to preview a virtual buy for (for example, **{active_sym}** or **TCS**)?"
-        if reason == "missing_amount":
+        if reason in ("missing_amount", "sell_qty_required"):
+            if is_sell or reason == "sell_qty_required":
+                if lang == "hi":
+                    return f"आप **{sym_label}** के कितने वर्चुअल शेयर बेचना चाहते हैं (पूर्ण संख्या बताएं, जैसे 1 या 2 शेयर)?"
+                if lang == "hi-Latn":
+                    return f"Aap **{sym_label}** ke kitne virtual shares bechna chahte hain (whole share quantity batayein, jaise 1 ya 2 shares)?"
+                return f"How many whole virtual shares of **{sym_label}** would you like me to preview selling?"
             if lang == "hi":
                 return f"आप **{sym_label}** के कितने वर्चुअल शेयर खरीदना चाहते हैं (या कितना वर्चुअल बजट ₹ में लगाना चाहते हैं)?"
             if lang == "hi-Latn":
@@ -1564,6 +1717,12 @@ class GeminiInvestmentAssistant:
                 return f"कृपया **{sym_label}** के लिए एक सकारात्मक पूर्ण संख्या (जैसे 1, 2 या 5 शेयर) बताएं।"
             return f"Please specify a positive whole number of shares for **{sym_label}** (e.g., 1, 2, or 5 shares)."
         if reason == "ambiguous_symbols":
+            if is_sell:
+                if lang == "hi-Latn":
+                    return f"Aapne ek se zyada stocks ({sym_label}) mention kiye hain. Kripya batayein ki aapko kaunse ek stock ke kitne shares bechne hain."
+                if lang == "hi":
+                    return f"आपने एक से अधिक स्टॉक्स ({sym_label}) लिखे हैं। कृपया स्पष्ट करें कि किस एक स्टॉक के कितने शेयर बेचने हैं।"
+                return f"You mentioned multiple symbols ({sym_label}). Please clarify which single stock quantity you want to sell."
             if lang == "hi-Latn":
                 return f"Aapne ek se zyada stocks ({sym_label}) mention kiye hain. Kripya batayein ki aapko kaunse ek stock ka share lena hai, ya sabhi ke liye INR budget dein."
             if lang == "hi":
@@ -1577,14 +1736,16 @@ class GeminiInvestmentAssistant:
             return f"**{extra}** is not in FinEx's supported virtual equities list. Please specify a supported NSE symbol such as RELIANCE, TCS, or INFY."
         if reason == "sell_or_mixed":
             if lang == "hi-Latn":
-                return "AskFinEx AI abhi sirf virtual **BUY** order preview banata hai. Sell ya mixed action ke liye please confirm karein ki aap virtual BUY chahte hain, ya Order Ticket use karein."
-            return "AskFinEx AI currently prepares virtual **BUY** order previews only. Please clarify if you want a virtual BUY order, or use the Order Ticket for simulated sell orders."
+                return "Aapne BUY aur SELL dono mention kiye hain. Kripya ek baar me sirf ek clear virtual BUY ya SELL request dein."
+            if lang == "hi":
+                return "आपने BUY और SELL दोनों का उल्लेख किया है। कृपया एक समय में केवल एक स्पष्ट वर्चुअल BUY या SELL अनुरोध दें।"
+            return "You mentioned both BUY and SELL actions. Please submit a single clear virtual BUY or SELL request at a time."
         # ambiguous_intent
         if lang == "hi-Latn":
-            return f"Kya aap **{sym_label}** ka virtual portfolio holding check karna chahte hain, ya **{sym_label}** buy karne ka virtual order preview banana hai? Kripya clear karein."
+            return f"Kya aap **{sym_label}** ka virtual portfolio holding check karna chahte hain, ya **{sym_label}** buy/sell karne ka virtual order preview banana hai? Kripya clear karein."
         if lang == "hi":
-            return f"क्या आप **{sym_label}** की पोर्टफोलियो होल्डिंग देखना चाहते हैं या नया वर्चुअल BUY ऑर्डर प्रिव्यू बनाना चाहते हैं? कृपया स्पष्ट करें।"
-        return f"Do you want to check your existing **{sym_label}** virtual holding, or prepare a virtual BUY order preview? Please clarify with your desired action and share quantity."
+            return f"क्या आप **{sym_label}** की पोर्टफोलियो होल्डिंग देखना चाहते हैं या वर्चुअल BUY/SELL ऑर्डर प्रिव्यू बनाना चाहते हैं? कृपया स्पष्ट करें।"
+        return f"Do you want to check your existing **{sym_label}** virtual holding, or prepare a virtual BUY/SELL order preview? Please clarify with your desired action and share quantity."
 
     async def process_user_turn(
         self,
@@ -1638,6 +1799,10 @@ class GeminiInvestmentAssistant:
             "do not trade",
             "don't trade",
             "dont trade",
+            "do not sell",
+            "don't sell",
+            "dont sell",
+            "mat bech",
             "cancel proposal",
             "cancel order",
             "cancel kar do",
@@ -2025,12 +2190,20 @@ class GeminiInvestmentAssistant:
             cash_after_str = f"₹{float(raw_cash_after):,.2f}" if raw_cash_after is not None else "Unavailable"
 
             if status == "EXECUTED":
-                if lang in ("hi", "hi-Latn"):
-                    reply = (
-                        f"Aapka paper order safalta-purvak execute ho gaya hai! Virtual cash balance: {cash_after_str}."
-                    )
+                receipt_sides = {str(r.get("side") or "BUY").upper() for r in exec_result.get("receipts", [])}
+                is_sell_exec = "SELL" in receipt_sides and "BUY" not in receipt_sides
+                if lang == "hi":
+                    action_label = "पेपर SELL ऑर्डर" if is_sell_exec else "पेपर ऑर्डर"
+                    reply = f"आपका {action_label} सफलतापूर्वक निष्पादित हो गया है! वर्चुअल कैश बैलेंस: {cash_after_str}।"
+                elif lang == "hi-Latn":
+                    action_label = "paper SELL order" if is_sell_exec else "paper order"
+                    reply = f"Aapka {action_label} safalta-purvak execute ho gaya hai! Virtual cash balance: {cash_after_str}."
                 else:
-                    reply = f"Paper allocation executed successfully! Remaining virtual cash balance: {cash_after_str}."
+                    action_label = "Paper sell order" if is_sell_exec else "Paper allocation"
+                    cash_label = "Updated" if is_sell_exec else "Remaining"
+                    reply = (
+                        f"{action_label} executed successfully! {cash_label} virtual cash balance: {cash_after_str}."
+                    )
             elif status == "PARTIALLY_EXECUTED":
                 reply = (
                     f"Paper allocation partially executed. Some order legs filled, but others could not be completed. "
@@ -2148,9 +2321,9 @@ class GeminiInvestmentAssistant:
 
         extracted_syms, unknown_syms = self._extract_symbols(user_message)
 
-        # 3. Actionable English / Hindi / Hinglish Paper Buy Order Preview (evaluated BEFORE portfolio summary)
+        # 3. Actionable English / Hindi / Hinglish Paper BUY or SELL Order Preview (evaluated BEFORE portfolio summary)
         if not is_advisory and (has_buy_intent or has_sell_intent):
-            if has_sell_intent:
+            if has_buy_intent and has_sell_intent:
                 return AssistantMessageResponse(
                     message_id=msg_id,
                     conversation_id=conv_id,
@@ -2159,6 +2332,7 @@ class GeminiInvestmentAssistant:
                     is_setup_incomplete=False,
                 )
 
+            trade_side = "SELL" if has_sell_intent else "BUY"
             target_syms = list(extracted_syms)
             if not target_syms and any(
                 p in p_lower
@@ -2182,7 +2356,9 @@ class GeminiInvestmentAssistant:
                 return AssistantMessageResponse(
                     message_id=msg_id,
                     conversation_id=conv_id,
-                    reply=self._build_clarification_reply("invalid_qty", lang, target_syms, active_sym),
+                    reply=self._build_clarification_reply(
+                        "invalid_qty", lang, target_syms, active_sym, side=trade_side
+                    ),
                     language_detected=lang,
                     is_setup_incomplete=False,
                 )
@@ -2191,7 +2367,7 @@ class GeminiInvestmentAssistant:
                     message_id=msg_id,
                     conversation_id=conv_id,
                     reply=self._build_clarification_reply(
-                        "unknown_symbol", lang, target_syms, active_sym, extra=", ".join(unknown_syms)
+                        "unknown_symbol", lang, target_syms, active_sym, extra=", ".join(unknown_syms), side=trade_side
                     ),
                     language_detected=lang,
                     is_setup_incomplete=False,
@@ -2200,7 +2376,9 @@ class GeminiInvestmentAssistant:
                 return AssistantMessageResponse(
                     message_id=msg_id,
                     conversation_id=conv_id,
-                    reply=self._build_clarification_reply("missing_symbol", lang, target_syms, active_sym),
+                    reply=self._build_clarification_reply(
+                        "missing_symbol", lang, target_syms, active_sym, side=trade_side
+                    ),
                     language_detected=lang,
                     is_setup_incomplete=False,
                 )
@@ -2208,7 +2386,20 @@ class GeminiInvestmentAssistant:
                 return AssistantMessageResponse(
                     message_id=msg_id,
                     conversation_id=conv_id,
-                    reply=self._build_clarification_reply("missing_amount", lang, target_syms, active_sym),
+                    reply=self._build_clarification_reply(
+                        "missing_amount", lang, target_syms, active_sym, side=trade_side
+                    ),
+                    language_detected=lang,
+                    is_setup_incomplete=False,
+                )
+
+            if trade_side == "SELL" and amt_mode != "quantity":
+                return AssistantMessageResponse(
+                    message_id=msg_id,
+                    conversation_id=conv_id,
+                    reply=self._build_clarification_reply(
+                        "sell_qty_required", lang, target_syms, active_sym, side=trade_side
+                    ),
                     language_detected=lang,
                     is_setup_incomplete=False,
                 )
@@ -2218,7 +2409,9 @@ class GeminiInvestmentAssistant:
                     return AssistantMessageResponse(
                         message_id=msg_id,
                         conversation_id=conv_id,
-                        reply=self._build_clarification_reply("ambiguous_symbols", lang, target_syms, active_sym),
+                        reply=self._build_clarification_reply(
+                            "ambiguous_symbols", lang, target_syms, active_sym, side=trade_side
+                        ),
                         language_detected=lang,
                         is_setup_incomplete=False,
                     )
@@ -2230,6 +2423,7 @@ class GeminiInvestmentAssistant:
                     conversation_id=conv_id,
                     db=db,
                     requested_quantities={target_sym: int(parsed_amt["quantity"])},
+                    side=trade_side,
                 )
                 is_qty_order = True
             else:
@@ -2240,6 +2434,7 @@ class GeminiInvestmentAssistant:
                     currency="INR",
                     conversation_id=conv_id,
                     db=db,
+                    side="BUY",
                 )
                 is_qty_order = False
 
