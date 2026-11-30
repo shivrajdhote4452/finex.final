@@ -1156,3 +1156,246 @@ async def test_live_quote_beats_fixture_and_updates_portfolio_valuation_across_m
                 await session.execute(delete(PaperAccount).where(PaperAccount.id == acct.id))
             await session.execute(delete(User).where(User.id == uid))
             await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_sell_proposal_preview_confirmation_holdings_and_slippage_guards():
+    """Verify AskFinEx SELL proposals enforce holdings, preview/confirmation safety, cash credit, and slippage bounds."""
+    import uuid
+    from datetime import datetime, timezone
+    from decimal import Decimal
+    from unittest.mock import patch
+
+    from backend.app.adapters.market_data_provider import Quote, RealMarketDataProvider
+    from backend.app.database import AsyncSessionLocal
+    from backend.app.domain.gemini_assistant import GeminiInvestmentAssistant
+    from backend.app.domain.paper_trading_service import OrderSubmitRequest, PaperTradingEngine
+    from backend.app.models.core import User
+    from backend.app.models.paper_trading import (
+        PaperAccount,
+        PaperCashLedger,
+        PaperOrder,
+        PaperPosition,
+        PaperProposal,
+        PaperTrade,
+    )
+    from backend.app.routers import gemini_assistant as assistant_router_mod
+    from backend.app.routers.auth import create_access_token
+    from backend.app.services.password_service import hash_password
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import delete, select
+
+    uid = f"usr-sell-flow-{uuid.uuid4().hex[:6]}"
+    tok = create_access_token(uid, f"{uid}@example.com", "Sell Flow Tester")
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    provider = RealMarketDataProvider(force_cache=True, allow_fixture_fallback=False)
+    now = datetime.now(timezone.utc)
+
+    def _set_price(sym: str, px: Decimal) -> None:
+        provider.set_quote_override(
+            sym,
+            Quote(
+                canonical_id=f"NSE:{sym}",
+                symbol=f"{sym}.NS",
+                price=px,
+                currency="INR",
+                observed_at=now,
+                ingested_at=now,
+                source="test_sell_flow_fixture",
+                source_uri=f"urn:market-data:test:{sym}",
+                source_evidence="test-sell-evidence",
+                served_from_cache=False,
+                is_delayed=False,
+                is_stale=False,
+                data_status="fresh",
+            ),
+        )
+
+    _set_price("RELIANCE", Decimal("1350.00"))
+    isolated_engine = PaperTradingEngine(market_provider=provider)
+    assistant = GeminiInvestmentAssistant(engine=isolated_engine, provider=provider)
+    app = create_app()
+
+    async with AsyncSessionLocal() as session:
+        session.add(
+            User(
+                id=uid,
+                email=f"{uid}@example.com",
+                provider="email",
+                provider_subject=f"sub-{uid}",
+                password_hash=hash_password("StrongPass!123"),
+                is_active=True,
+                is_verified=True,
+            )
+        )
+        await session.commit()
+
+    try:
+        with (
+            patch.object(assistant_router_mod, "gemini_assistant", assistant),
+            patch.object(assistant, "_provider", provider),
+            patch.object(assistant, "_engine", isolated_engine),
+        ):
+            async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+                # 1. Advisory / negated sells create zero proposals
+                for safe_msg in (
+                    "Should I sell RELIANCE?",
+                    "RELIANCE bechna chahiye kya?",
+                    "Do not sell RELIANCE",
+                    "RELIANCE mat bechna",
+                ):
+                    r_safe = await client.post(
+                        "/api/v1/ai/assistant/chat",
+                        json={"message": safe_msg},
+                        headers=headers,
+                    )
+                    assert r_safe.status_code == 200
+                    assert r_safe.json()["data"]["proposal"] is None
+                    assert r_safe.json()["data"]["execution_receipt"] is None
+
+                # 2. Short sell / missing holding fails closed with INSUFFICIENT_HOLDINGS
+                r_short = await client.post(
+                    "/api/v1/ai/assistant/chat",
+                    json={"message": "Sell 1 RELIANCE share"},
+                    headers=headers,
+                )
+                assert r_short.status_code == 200
+                short_data = r_short.json()["data"]
+                assert short_data["execution_receipt"] is None
+                assert short_data["proposal"]["status"] == "INSUFFICIENT_HOLDINGS"
+
+                # 3. Buy 2 shares of RELIANCE @ ₹1,350 (cash becomes ₹97,300.00)
+                async with AsyncSessionLocal() as session:
+                    buy_res = await isolated_engine.execute_order_db(
+                        uid,
+                        OrderSubmitRequest(
+                            symbol="RELIANCE",
+                            side="BUY",
+                            quantity=Decimal("2"),
+                            order_type="MARKET",
+                            idempotency_key=f"seed-sell-rel-{uid}",
+                        ),
+                        db=session,
+                    )
+                    assert buy_res.status == "FILLED"
+                    await session.commit()
+
+                # Move live price to ₹1,400.00
+                _set_price("RELIANCE", Decimal("1400.00"))
+
+                # 4. Selling more than held (5 > 2) must reject without creating proposal
+                r_over = await client.post(
+                    "/api/v1/ai/assistant/chat",
+                    json={"message": "mere 5 reliance shares bech do"},
+                    headers=headers,
+                )
+                assert r_over.status_code == 200
+                assert r_over.json()["data"]["proposal"]["status"] == "INSUFFICIENT_HOLDINGS"
+                assert "2" in r_over.json()["data"]["reply"]
+
+                # 5. Valid Hinglish SELL preview creates PROPOSED sell leg with zero execution yet
+                r_prev = await client.post(
+                    "/api/v1/ai/assistant/chat",
+                    json={"message": "yek reliance ka share bech do"},
+                    headers=headers,
+                )
+                assert r_prev.status_code == 200
+                prev_data = r_prev.json()["data"]
+                conv_id = prev_data["conversation_id"]
+                assert prev_data["execution_receipt"] is None
+                prop = prev_data["proposal"]
+                assert prop["status"] == "PROPOSED"
+                assert prop["side"] == "SELL"
+                assert prop["allocations"][0]["side"] == "SELL"
+                assert prop["allocations"][0]["quantity"] == 1
+                assert prop["allocations"][0]["estimated_price"] == 1400.0
+                assert "SELL" in prev_data["reply"]
+
+                async with AsyncSessionLocal() as session:
+                    sell_orders_before = (
+                        (
+                            await session.execute(
+                                select(PaperOrder).where(
+                                    PaperOrder.user_id == uid,
+                                    PaperOrder.symbol == "RELIANCE",
+                                    PaperOrder.side == "SELL",
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    assert len(sell_orders_before) == 0
+
+                # 6. Confirm with "Haan" -> executes 1 SELL order, credits ₹1,400 (cash ₹98,700), leaves 1 share
+                r_conf = await client.post(
+                    "/api/v1/ai/assistant/chat",
+                    json={"message": "Haan", "conversation_id": conv_id},
+                    headers=headers,
+                )
+                assert r_conf.status_code == 200
+                conf_data = r_conf.json()["data"]
+                receipt = conf_data["execution_receipt"]
+                assert receipt["status"] == "EXECUTED"
+                assert receipt["receipts"][0]["side"] == "SELL"
+                assert receipt["receipts"][0]["status"] == "FILLED"
+                assert Decimal(str(receipt["receipts"][0]["fill_price"])) == Decimal("1400.00")
+                assert Decimal(str(receipt["receipts"][0]["realized_pnl"])) == Decimal("50.00")
+                assert float(receipt["cash_balance_after"]) == pytest.approx(98700.0, abs=0.01)
+
+                # Replay confirmation cannot sell a second time
+                r_dup = await client.post(
+                    "/api/v1/ai/assistant/chat",
+                    json={"message": "Yes", "conversation_id": conv_id},
+                    headers=headers,
+                )
+                assert r_dup.status_code == 200
+                assert r_dup.json()["data"]["execution_receipt"] is None
+
+                async with AsyncSessionLocal() as session:
+                    sell_orders_after = (
+                        (
+                            await session.execute(
+                                select(PaperOrder).where(
+                                    PaperOrder.user_id == uid,
+                                    PaperOrder.symbol == "RELIANCE",
+                                    PaperOrder.side == "SELL",
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    assert len(sell_orders_after) == 1
+
+                # 7. Slippage protection: >5% drop between sell preview and confirmation must reject execution
+                r_prev2 = await client.post(
+                    "/api/v1/ai/assistant/chat",
+                    json={"message": "Sell 1 RELIANCE share", "conversation_id": conv_id},
+                    headers=headers,
+                )
+                assert r_prev2.status_code == 200
+                assert r_prev2.json()["data"]["proposal"]["status"] == "PROPOSED"
+
+                _set_price("RELIANCE", Decimal("1300.00"))  # >5% drop below ₹1,400 preview
+                r_drop = await client.post(
+                    "/api/v1/ai/assistant/chat",
+                    json={"message": "Confirm", "conversation_id": conv_id},
+                    headers=headers,
+                )
+                assert r_drop.status_code == 200
+                assert r_drop.json()["data"]["execution_receipt"]["status"] == "REJECTED"
+                assert "dropped more than 5%" in r_drop.json()["data"]["reply"]
+    finally:
+        async with AsyncSessionLocal() as session:
+            acct = (await session.execute(select(PaperAccount).where(PaperAccount.user_id == uid))).scalar_one_or_none()
+            await session.execute(delete(PaperProposal).where(PaperProposal.user_id == uid))
+            if acct:
+                await session.execute(delete(PaperTrade).where(PaperTrade.account_id == acct.id))
+                await session.execute(delete(PaperCashLedger).where(PaperCashLedger.account_id == acct.id))
+                await session.execute(delete(PaperPosition).where(PaperPosition.account_id == acct.id))
+                await session.execute(delete(PaperOrder).where(PaperOrder.account_id == acct.id))
+                await session.execute(delete(PaperAccount).where(PaperAccount.id == acct.id))
+            await session.execute(delete(User).where(User.id == uid))
+            await session.commit()

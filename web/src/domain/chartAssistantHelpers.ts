@@ -30,6 +30,16 @@ export function shouldRenderProposalCard(proposal: AssistantProposalCardData | n
   return Array.isArray(proposal.allocations) && proposal.allocations.length > 0;
 }
 
+export function isSellProposal(proposal: AssistantProposalCardData | null | undefined): boolean {
+  const allocations = proposal?.allocations;
+  if (!Array.isArray(allocations) || allocations.length === 0) return false;
+  return allocations.every((alloc) => String(alloc.side || 'BUY').toUpperCase() === 'SELL');
+}
+
+export function getProposalSummaryLabel(proposal: AssistantProposalCardData | null | undefined): string {
+  return isSellProposal(proposal) ? 'Est. Proceeds' : 'Budget';
+}
+
 export function formatAllocationSubtotal(alloc: AssistantAllocationItem): string {
   const raw = alloc.estimated_total ?? alloc.estimated_subtotal;
   if (typeof raw !== 'number' || !Number.isFinite(raw)) {

@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   formatAllocationSubtotal,
   formatCashBalanceAfter,
+  getProposalSummaryLabel,
   isExecutableProposal,
+  isSellProposal,
   shouldRenderProposalCard,
 } from '../src/domain/chartAssistantHelpers.ts';
 
@@ -48,5 +50,22 @@ describe('Chart Assistant Proposal Card & Formatting Helpers', () => {
     assert.equal(formatCashBalanceAfter(null), 'Unavailable');
     assert.equal(formatCashBalanceAfter(undefined), 'Unavailable');
     assert.equal(formatCashBalanceAfter(Number.NaN), 'Unavailable');
+  });
+
+  it('distinguishes SELL proceeds labels from BUY budget labels', () => {
+    const buyProposal = {
+      proposal_id: 'prop-buy-1',
+      status: 'PROPOSED',
+      allocations: [{ symbol: 'RELIANCE', side: 'BUY', quantity: 1, estimated_total: 1400 }],
+    };
+    const sellProposal = {
+      proposal_id: 'prop-sell-1',
+      status: 'PROPOSED',
+      allocations: [{ symbol: 'RELIANCE', side: 'SELL', quantity: 1, estimated_total: 1400 }],
+    };
+    assert.equal(isSellProposal(buyProposal), false);
+    assert.equal(isSellProposal(sellProposal), true);
+    assert.equal(getProposalSummaryLabel(buyProposal), 'Budget');
+    assert.equal(getProposalSummaryLabel(sellProposal), 'Est. Proceeds');
   });
 });
