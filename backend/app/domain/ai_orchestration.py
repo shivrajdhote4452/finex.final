@@ -223,9 +223,9 @@ class AIOrchestrator:
         ]
         if any(p in q_lower for p in screening_phrases):
             try:
-                from backend.app.domain.gemini_assistant import gemini_assistant
+                from backend.app.domain.ai_assistant import ai_assistant
 
-                if gemini_assistant.is_llm_ready():
+                if ai_assistant.is_llm_ready():
                     sys_prompt = (
                         "You are FinEx AI Financial Research Assistant for Indian Equities (NSE). "
                         "The user asks for stock ideas or best stocks for tomorrow. "
@@ -236,7 +236,7 @@ class AIOrchestrator:
                         "3. Highlight 2-3 prominent NSE benchmark equities (e.g. Reliance, TCS, HDFC Bank) with key technical pivot levels and sectors to monitor.\n"
                         "Format cleanly with a Markdown comparison table and concise takeaways."
                     )
-                    ai_reply = await gemini_assistant.call_llm_api(query, sys_prompt)
+                    ai_reply = await ai_assistant.call_llm_api(query, sys_prompt)
                     if ai_reply:
                         latency = (time.perf_counter() - t0) * 1000.0
                         return OrchestrationResponse(
@@ -260,16 +260,16 @@ class AIOrchestrator:
         if not retrieved_chunks:
             # If LLM is ready, provide educational insight on general financial queries
             try:
-                from backend.app.domain.gemini_assistant import gemini_assistant
+                from backend.app.domain.ai_assistant import ai_assistant
 
-                if gemini_assistant.is_llm_ready():
+                if ai_assistant.is_llm_ready():
                     sys_instruct = (
                         "You are FinEx AI Financial Research Assistant for Indian Equities and Capital Markets. "
                         "Provide a clear, objective, and educational explanation of the financial concept asked by the user. "
                         "Use Indian market examples (e.g. Nifty 50, BSE/NSE, INR) where helpful. "
                         "Maintain strict SEBI compliance: do not provide personal investment recommendations or guaranteed returns."
                     )
-                    ai_general = await gemini_assistant.call_llm_api(query, sys_instruct)
+                    ai_general = await ai_assistant.call_llm_api(query, sys_instruct)
                     if ai_general:
                         latency = (time.perf_counter() - t0) * 1000.0
                         return OrchestrationResponse(
@@ -362,9 +362,9 @@ class AIOrchestrator:
 
         # Enhance with live LLM synthesis (Groq) when available
         try:
-            from backend.app.domain.gemini_assistant import gemini_assistant
+            from backend.app.domain.ai_assistant import ai_assistant
 
-            if gemini_assistant.is_llm_ready():
+            if ai_assistant.is_llm_ready():
                 evidence_text = "\n\n".join(
                     [
                         f"Source [{i + 1}] (Document ID: {c.document_id} | Publisher: {c.publisher} | Title: {c.title}):\nOfficial Link: {c.source_url or 'N/A'}\nContent:\n{c.content}"
@@ -407,7 +407,7 @@ class AIOrchestrator:
                     "   - Ensure all cited sources directly support the claims made. Never cite internal engineering blueprints or unapproved documents.\n"
                     "   - Maintain strict SEBI educational compliance: all paper trading is virtual, and no personalized investment advice or guaranteed return promises are made."
                 )
-                ai_text = await gemini_assistant.call_llm_api(query, sys_instruct)
+                ai_text = await ai_assistant.call_llm_api(query, sys_instruct)
                 if ai_text:
                     content_body = clean_orchestrated_response_text(ai_text)
         except Exception:

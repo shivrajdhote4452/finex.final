@@ -12,6 +12,7 @@ import {
   ORDER_STATUS_OPTIONS,
   OrderFilterState,
   OrderSortOrder,
+  buildAdminOrdersCsv,
   buildOrderQueryParams,
   formatOrderPrice,
   formatOrderTimestamp,
@@ -20,6 +21,7 @@ import {
   resolveOrderFailureDetails,
   validateOrderDateRange,
 } from '../../domain/paperTradingOverview';
+import { triggerCsvDownload } from '../../utils/security';
 
 interface AdminOrdersPanelProps {
   /** Incremented by parent Refresh button to trigger re-fetch. */
@@ -272,6 +274,20 @@ export const AdminOrdersPanel: React.FC<AdminOrdersPanelProps> = ({
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            aria-label="Export visible orders to CSV"
+            disabled={loading || !ordersData?.orders?.length}
+            onClick={() => {
+              if (!ordersData?.orders?.length) return;
+              const csv = buildAdminOrdersCsv(ordersData.orders);
+              triggerCsvDownload(`finex_admin_orders_${new Date().toISOString().slice(0, 10)}.csv`, csv);
+            }}
+            className="admin-panel-clear-btn"
+          >
+            Export CSV
+          </button>
 
           {filtersActive && (
             <button

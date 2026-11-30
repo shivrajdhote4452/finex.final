@@ -2,6 +2,8 @@
  * Pure domain constants, query builders, and validation helpers for Admin Error Monitoring.
  */
 
+import type { AdminErrorItem } from '../api/client.ts';
+import { buildSafeCsvContent } from '../utils/security.ts';
 import {
   formatAdminTimestamp,
   toLocalDateBoundaryIso,
@@ -178,4 +180,37 @@ export function mergeErrorFilterOptions(
  */
 export function formatErrorTimestamp(iso?: string | null): string {
   return formatAdminTimestamp(iso);
+}
+
+/**
+ * Serializes safe projected admin error events into formula-safe CSV text.
+ */
+export function buildAdminErrorsCsv(errors: ReadonlyArray<AdminErrorItem>): string {
+  const headers = [
+    'Error ID',
+    'Correlation ID',
+    'Timestamp',
+    'Method',
+    'Endpoint',
+    'Status Code',
+    'Category',
+    'Feature Area',
+    'Error Type',
+    'Sanitized Message',
+    'User ID',
+  ];
+  const rows = errors.map((e) => [
+    e.id,
+    e.correlation_id ?? '',
+    e.created_at ?? '',
+    e.method,
+    e.endpoint,
+    e.status_code,
+    e.category,
+    e.feature_area,
+    e.error_type,
+    e.sanitized_message,
+    e.user_id ?? '',
+  ]);
+  return buildSafeCsvContent(headers, rows);
 }

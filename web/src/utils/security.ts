@@ -63,3 +63,18 @@ export function buildSafeCsvContent(headers: string[], rows: Array<Array<unknown
   const rowLines = rows.map((row) => row.map((cell) => sanitizeCsvCell(cell)).join(','));
   return [headerLine, ...rowLines].join('\n');
 }
+
+/**
+ * Trigger a browser download for pre-sanitized CSV file content.
+ */
+export function triggerCsvDownload(filename: string, csvContent: string): void {
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const blobUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', blobUrl);
+  link.setAttribute('download', filename);
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(blobUrl);
+}

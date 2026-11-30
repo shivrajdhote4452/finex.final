@@ -13,12 +13,14 @@ import {
   ERROR_STATUS_OPTIONS,
   ErrorFilterState,
   ErrorSortOrder,
+  buildAdminErrorsCsv,
   buildErrorQueryParams,
   formatErrorTimestamp,
   hasActiveErrorFilters,
   mergeErrorFilterOptions,
   validateErrorDateRange,
 } from '../../domain/errorMonitoring';
+import { triggerCsvDownload } from '../../utils/security';
 
 interface AdminErrorsPanelProps {
   /** Incremented by parent Refresh button to trigger re-fetch. */
@@ -243,6 +245,20 @@ export const AdminErrorsPanel: React.FC<AdminErrorsPanelProps> = ({
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            aria-label="Export visible errors to CSV"
+            disabled={loading || !errorsData?.errors?.length}
+            onClick={() => {
+              if (!errorsData?.errors?.length) return;
+              const csv = buildAdminErrorsCsv(errorsData.errors);
+              triggerCsvDownload(`finex_admin_errors_${new Date().toISOString().slice(0, 10)}.csv`, csv);
+            }}
+            className="admin-errors-clear-btn"
+          >
+            Export CSV
+          </button>
 
           {filtersActive && (
             <button

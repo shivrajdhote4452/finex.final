@@ -39,6 +39,7 @@ import {
   DEFAULT_ERROR_FILTERS,
   ERROR_CATEGORIES,
   ERROR_STATUS_OPTIONS,
+  buildAdminErrorsCsv,
   buildErrorQueryParams,
   formatErrorTimestamp,
   hasActiveErrorFilters,
@@ -51,6 +52,7 @@ import {
   DEFAULT_USER_FILTERS,
   USER_ACCOUNT_STATUS_OPTIONS,
   USER_SORT_OPTIONS,
+  buildAdminUsersCsv,
   buildUserQueryParams,
   formatUserRegistrationDate,
   hasActiveUserFilters,
@@ -62,6 +64,7 @@ import {
   DEFAULT_ORDER_FILTERS,
   ORDER_SORT_OPTIONS,
   ORDER_STATUS_OPTIONS,
+  buildAdminOrdersCsv,
   buildOrderQueryParams,
   formatOrderPrice,
   formatOrderTimestamp,
@@ -1066,5 +1069,92 @@ describe('Separate FinEx Admin Portal Frontend & Domain Contract', () => {
     assert.strictEqual(formatOrderTimestamp(null), '—');
     assert.strictEqual(formatOrderTimestamp('invalid'), '—');
     assert.ok(formatOrderTimestamp('2026-11-25T11:20:00Z').includes('2026'));
+  });
+
+  test('34. buildAdminUsersCsv neutralizes formula injection and exports only safe projected user fields', () => {
+    const emptyCsv = buildAdminUsersCsv([]);
+    assert.strictEqual(
+      emptyCsv,
+      '"User ID","Display Name","Email","Country","Account Status","Email Verified","Onboarding Completed","Risk Band","Experience Level","Registered At"'
+    );
+
+    const csv = buildAdminUsersCsv([
+      {
+        id: 'usr-1',
+        email: 'alice@example.com',
+        display_name: '=CMD("calc")',
+        full_name: null,
+        country: 'IN',
+        is_active: true,
+        email_verified: true,
+        onboarding_completed: false,
+        risk_band: 'MODERATE',
+        experience_level: 'INTERMEDIATE',
+        created_at: '2026-11-20T10:00:00Z',
+      },
+    ]);
+    const lines = csv.split('\n');
+    assert.strictEqual(lines.length, 2);
+    assert.ok(lines[1].includes('"\'=CMD(""calc"")"'));
+    assert.ok(lines[1].includes('"alice@example.com"'));
+    assert.ok(lines[1].includes('"Active","Verified","Pending","MODERATE","INTERMEDIATE","2026-11-20T10:00:00Z"'));
+  });
+
+  test('35. buildAdminOrdersCsv neutralizes formula injection and exports safe order fields', () => {
+    const emptyCsv = buildAdminOrdersCsv([]);
+    assert.strictEqual(
+      emptyCsv,
+      '"Order ID","User ID","User Email","Symbol","Side","Order Type","Quantity","Limit Price","Fill Price","Fee","Status","Rejection Reason","Created At"'
+    );
+
+    const csv = buildAdminOrdersCsv([
+      {
+        id: 'ord-1',
+        user_id: 'usr-1',
+        user_email: 'trader@example.com',
+        symbol: 'RELIANCE.NS',
+        side: 'BUY',
+        order_type: 'MARKET',
+        quantity: 5,
+        limit_price: null,
+        fill_price: 2950.5,
+        fee: 12.25,
+        status: 'REJECTED',
+        rejection_reason: '+SUM(1,2)',
+        created_at: '2026-11-25T09:15:00Z',
+      },
+    ]);
+    const lines = csv.split('\n');
+    assert.strictEqual(lines.length, 2);
+    assert.ok(lines[1].includes('"ord-1","usr-1","trader@example.com","RELIANCE.NS","BUY","MARKET",5,"",2950.5,12.25,"REJECTED"'));
+    assert.ok(lines[1].includes('"\'+SUM(1,2)"'));
+  });
+
+  test('36. buildAdminErrorsCsv neutralizes formula injection and exports sanitized error telemetry', () => {
+    const emptyCsv = buildAdminErrorsCsv([]);
+    assert.strictEqual(
+      emptyCsv,
+      '"Error ID","Correlation ID","Timestamp","Method","Endpoint","Status Code","Category","Feature Area","Error Type","Sanitized Message","User ID"'
+    );
+
+    const csv = buildAdminErrorsCsv([
+      {
+        id: 'err-1',
+        correlation_id: 'corr-123',
+        endpoint: '/api/v1/orders',
+        method: 'POST',
+        status_code: 500,
+        error_type: 'UpstreamTimeout',
+        category: 'UPSTREAM_API',
+        feature_area: 'Paper Trading',
+        sanitized_message: '@cmd|timeout',
+        user_id: null,
+        created_at: '2026-11-26T08:00:00Z',
+      },
+    ]);
+    const lines = csv.split('\n');
+    assert.strictEqual(lines.length, 2);
+    assert.ok(lines[1].includes('"err-1","corr-123","2026-11-26T08:00:00Z","POST","/api/v1/orders",500,"UPSTREAM_API","Paper Trading","UpstreamTimeout"'));
+    assert.ok(lines[1].includes('"\'@cmd|timeout"'));
   });
 });

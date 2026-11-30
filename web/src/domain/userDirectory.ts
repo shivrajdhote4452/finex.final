@@ -3,6 +3,7 @@
  */
 
 import type { AdminUserItem } from '../api/client.ts';
+import { buildSafeCsvContent } from '../utils/security.ts';
 import {
   formatAdminDateTimeShort,
   toLocalDateBoundaryIso,
@@ -171,4 +172,35 @@ export function resolveUserDisplayName(user: Pick<AdminUserItem, 'full_name' | '
  */
 export function formatUserRegistrationDate(iso?: string | null): string {
   return formatAdminDateTimeShort(iso);
+}
+
+/**
+ * Serializes safe projected admin user rows into formula-safe CSV text.
+ */
+export function buildAdminUsersCsv(users: ReadonlyArray<AdminUserItem>): string {
+  const headers = [
+    'User ID',
+    'Display Name',
+    'Email',
+    'Country',
+    'Account Status',
+    'Email Verified',
+    'Onboarding Completed',
+    'Risk Band',
+    'Experience Level',
+    'Registered At',
+  ];
+  const rows = users.map((u) => [
+    u.id,
+    resolveUserDisplayName(u),
+    u.email,
+    u.country ?? '',
+    u.is_active ? 'Active' : 'Inactive',
+    u.email_verified ? 'Verified' : 'Unverified',
+    u.onboarding_completed ? 'Completed' : 'Pending',
+    u.risk_band ?? '',
+    u.experience_level ?? '',
+    u.created_at ?? '',
+  ]);
+  return buildSafeCsvContent(headers, rows);
 }

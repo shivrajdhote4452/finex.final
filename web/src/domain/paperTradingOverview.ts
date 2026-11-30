@@ -4,6 +4,7 @@
  */
 
 import type { AdminOrderItem } from '../api/client.ts';
+import { buildSafeCsvContent } from '../utils/security.ts';
 import {
   formatAdminDateTimeShort,
   toLocalDateBoundaryIso,
@@ -170,4 +171,41 @@ export function resolveOrderFailureDetails(
  */
 export function formatOrderTimestamp(iso?: string | null): string {
   return formatAdminDateTimeShort(iso);
+}
+
+/**
+ * Serializes safe projected admin order rows into formula-safe CSV text.
+ */
+export function buildAdminOrdersCsv(orders: ReadonlyArray<AdminOrderItem>): string {
+  const headers = [
+    'Order ID',
+    'User ID',
+    'User Email',
+    'Symbol',
+    'Side',
+    'Order Type',
+    'Quantity',
+    'Limit Price',
+    'Fill Price',
+    'Fee',
+    'Status',
+    'Rejection Reason',
+    'Created At',
+  ];
+  const rows = orders.map((o) => [
+    o.id,
+    o.user_id,
+    o.user_email ?? '',
+    o.symbol,
+    o.side,
+    o.order_type,
+    o.quantity,
+    o.limit_price ?? '',
+    o.fill_price ?? '',
+    o.fee,
+    o.status,
+    o.rejection_reason ?? '',
+    o.created_at ?? '',
+  ]);
+  return buildSafeCsvContent(headers, rows);
 }

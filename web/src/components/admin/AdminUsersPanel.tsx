@@ -15,12 +15,14 @@ import {
   UserBooleanFilter,
   UserFilterState,
   UserSortOrder,
+  buildAdminUsersCsv,
   buildUserQueryParams,
   formatUserRegistrationDate,
   hasActiveUserFilters,
   resolveUserDisplayName,
   validateUserDateRange,
 } from '../../domain/userDirectory';
+import { triggerCsvDownload } from '../../utils/security';
 
 interface AdminUsersPanelProps {
   /** Incremented by parent Refresh button to trigger re-fetch. */
@@ -178,6 +180,20 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
               </button>
             )}
           </div>
+
+          <button
+            type="button"
+            aria-label="Export visible users to CSV"
+            disabled={loading || !usersData?.users?.length}
+            onClick={() => {
+              if (!usersData?.users?.length) return;
+              const csv = buildAdminUsersCsv(usersData.users);
+              triggerCsvDownload(`finex_admin_users_${new Date().toISOString().slice(0, 10)}.csv`, csv);
+            }}
+            className="admin-panel-clear-btn"
+          >
+            Export CSV
+          </button>
 
           {filtersActive && (
             <button

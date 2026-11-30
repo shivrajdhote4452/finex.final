@@ -370,7 +370,7 @@ class AssistantMessageResponse(BaseModel):
     disclaimer: str = SIMULATION_DISCLAIMER
 
 
-class GeminiInvestmentAssistant:
+class AiInvestmentAssistant:
     def __init__(
         self,
         engine: Optional[PaperTradingEngine] = None,
@@ -437,10 +437,6 @@ class GeminiInvestmentAssistant:
         if not key or "YOUR_GROQ_API_KEY" in key or "placeholder" in key.lower():
             return False
         return len(key.strip()) >= 10
-
-    def is_gemini_api_ready(self) -> bool:
-        """Deprecated: Gemini provider removed. Returns False."""
-        return False
 
     def is_llm_ready(self) -> bool:
         """Verify if the supported LLM provider (Groq) is ready."""
@@ -2674,6 +2670,4 @@ class GeminiInvestmentAssistant:
         )
 
 
-gemini_assistant = GeminiInvestmentAssistant()
-ai_assistant = gemini_assistant
-AiInvestmentAssistant = GeminiInvestmentAssistant
+ai_assistant = AiInvestmentAssistant()

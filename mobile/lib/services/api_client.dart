@@ -975,12 +975,6 @@ class ApiClient {
     );
   }
 
-  // Backward-compatible alias
-  Future<Map<String, dynamic>> sendGeminiAssistantMessage(
-    String message, {
-    Map<String, dynamic>? chartContext,
-  }) => sendAiAssistantMessage(message, chartContext: chartContext);
-
   Future<Map<String, dynamic>> executeProposal(String proposalId) async {
     final url = Uri.parse('$baseUrl/ai/assistant/proposals/${Uri.encodeComponent(proposalId)}/execute');
     final response = await _httpClient.post(url, headers: _headers());

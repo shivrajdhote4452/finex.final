@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 from backend.app.config import Settings
-from backend.app.domain.gemini_assistant import GeminiInvestmentAssistant, gemini_assistant
+from backend.app.domain.ai_assistant import AiInvestmentAssistant, ai_assistant
 from backend.app.factory import create_app
 from fastapi.testclient import TestClient
 
@@ -26,7 +26,7 @@ async def test_groq_missing_key_graceful_degradation():
         GROQ_API_KEY="YOUR_GROQ_API_KEY_HERE",
         LLM_PROVIDER="groq",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     assert assistant.is_groq_api_ready() is False
     assert assistant.is_llm_ready() is False
@@ -60,7 +60,7 @@ async def test_groq_explicit_offline_mode():
         GROQ_API_KEY="gsk_valid_mock_key_1234567890",
         LLM_PROVIDER="offline",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     # API key is present, but provider is explicitly offline
     assert assistant.is_groq_api_ready() is True
@@ -96,7 +96,7 @@ async def test_groq_success_and_live_status():
         GROQ_MODEL="openai/gpt-oss-120b",
         LLM_PROVIDER="groq",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     assert assistant.is_groq_api_ready() is True
     assert assistant.is_llm_ready() is True
@@ -134,7 +134,7 @@ async def test_groq_http_200_empty_content_does_not_mark_live():
         GROQ_MODEL="openai/gpt-oss-120b",
         LLM_PROVIDER="groq",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     # Case A: Choices array is empty
     mock_resp_empty_choices = MagicMock(spec=httpx.Response)
@@ -171,7 +171,7 @@ async def test_groq_timeout_aborts_immediately_without_looping_all_models():
         GROQ_TIMEOUT=5.0,
         LLM_PROVIDER="groq",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     call_count = 0
 
@@ -199,7 +199,7 @@ async def test_groq_provider_succeeds_and_later_fails():
         GROQ_MODEL="openai/gpt-oss-120b",
         LLM_PROVIDER="groq",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     # 1. Initially configured but unverified
     assert assistant.is_verified_working() is False
@@ -238,7 +238,7 @@ async def test_no_duplicate_groq_calls_when_api_fails():
         GROQ_MODEL="openai/gpt-oss-120b",
         LLM_PROVIDER="groq",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     with patch.object(assistant, "call_groq_api", new_callable=AsyncMock) as mock_groq:
         mock_groq.return_value = None  # Groq fails/unavailable
@@ -266,7 +266,7 @@ async def test_groq_fallback_model_on_model_not_found_error():
         GROQ_MODEL="custom/non-existent-model",
         LLM_PROVIDER="groq",
     )
-    assistant = GeminiInvestmentAssistant(settings=mock_settings)
+    assistant = AiInvestmentAssistant(settings=mock_settings)
 
     call_models = []
 
@@ -298,11 +298,11 @@ async def test_groq_fallback_model_on_model_not_found_error():
 def test_router_status_endpoint_offline_mode(client):
     """Verify /api/v1/ai/assistant/status reports consistent offline simulation mode when unconfigured."""
     with (
-        patch.object(gemini_assistant, "is_llm_ready", return_value=False),
-        patch.object(gemini_assistant, "is_configured", return_value=False),
-        patch.object(gemini_assistant, "is_verified_working", return_value=False),
+        patch.object(ai_assistant, "is_llm_ready", return_value=False),
+        patch.object(ai_assistant, "is_configured", return_value=False),
+        patch.object(ai_assistant, "is_verified_working", return_value=False),
         patch.object(
-            gemini_assistant,
+            ai_assistant,
             "get_provider_info",
             return_value={"provider": "mock-offline", "model": "deterministic-engine"},
         ),
@@ -321,11 +321,11 @@ def test_router_status_endpoint_offline_mode(client):
 def test_router_status_endpoint_live_mode(client):
     """Verify /api/v1/ai/assistant/status reports live Groq status when verified."""
     with (
-        patch.object(gemini_assistant, "is_llm_ready", return_value=True),
-        patch.object(gemini_assistant, "is_configured", return_value=True),
-        patch.object(gemini_assistant, "is_verified_working", return_value=True),
+        patch.object(ai_assistant, "is_llm_ready", return_value=True),
+        patch.object(ai_assistant, "is_configured", return_value=True),
+        patch.object(ai_assistant, "is_verified_working", return_value=True),
         patch.object(
-            gemini_assistant,
+            ai_assistant,
             "get_provider_info",
             return_value={"provider": "groq-live", "model": "openai/gpt-oss-120b"},
         ),
@@ -344,12 +344,12 @@ def test_router_status_endpoint_live_mode(client):
 def test_router_status_endpoint_configured_but_unverified_mode(client):
     """Verify /api/v1/ai/assistant/status reports configured (unverified) status when API verification fails."""
     with (
-        patch.object(gemini_assistant, "is_llm_ready", return_value=True),
-        patch.object(gemini_assistant, "is_configured", return_value=True),
-        patch.object(gemini_assistant, "is_verified_working", return_value=False),
-        patch.object(gemini_assistant, "verify_live_connection", new_callable=AsyncMock, return_value=False),
+        patch.object(ai_assistant, "is_llm_ready", return_value=True),
+        patch.object(ai_assistant, "is_configured", return_value=True),
+        patch.object(ai_assistant, "is_verified_working", return_value=False),
+        patch.object(ai_assistant, "verify_live_connection", new_callable=AsyncMock, return_value=False),
         patch.object(
-            gemini_assistant,
+            ai_assistant,
             "get_provider_info",
             return_value={"provider": "groq-configured", "model": "openai/gpt-oss-120b"},
         ),
