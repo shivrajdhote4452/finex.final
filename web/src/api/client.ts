@@ -809,6 +809,8 @@ class ApiClient {
             canonical_id: string;
             symbol: string;
             price: string | number;
+            change?: number;
+            change_pct?: number;
             currency: string;
             observed_at: string;
             ingested_at: string;
