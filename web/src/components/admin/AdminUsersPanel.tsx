@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   apiClient,
   AdminUserItem,
@@ -46,6 +46,11 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
   const [searchInput, setSearchInput] = useState<string>('');
   const [page, setPage] = useState<number>(1);
 
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  const onLoadingChangeRef = useRef(onLoadingChange);
+  onUnauthorizedRef.current = onUnauthorized;
+  onLoadingChangeRef.current = onLoadingChange;
+
   // Debounce search text cleanly so typing does not fire on every keystroke
   useEffect(() => {
     if (filters.search === searchInput) return;
@@ -69,7 +74,7 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
       return;
     }
     setLoading(true);
-    onLoadingChange?.(true);
+    onLoadingChangeRef.current?.(true);
     setErrorMsg(null);
     try {
       const queryParams = buildUserQueryParams(filters, page, true);
@@ -80,15 +85,15 @@ export const AdminUsersPanel: React.FC<AdminUsersPanelProps> = ({
       }
     } catch (err: any) {
       if (err?.status === 401) {
-        onUnauthorized?.();
+        onUnauthorizedRef.current?.();
         return;
       }
       setErrorMsg(err?.message || 'Failed to load registered user directory.');
     } finally {
       setLoading(false);
-      onLoadingChange?.(false);
+      onLoadingChangeRef.current?.(false);
     }
-  }, [filters, page, dateRangeError, onUnauthorized, onLoadingChange]);
+  }, [filters, page, dateRangeError]);
 
   useEffect(() => {
     fetchUsers();
