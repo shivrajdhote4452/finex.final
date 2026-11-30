@@ -9,9 +9,9 @@ import uuid
 from decimal import Decimal
 from typing import Dict
 
-from backend.app.adapters.market_data_provider import VERIFIED_OBSERVATIONS
 from backend.app.core.envelope import create_response_envelope
 from backend.app.core.errors import ForbiddenException, NotFoundException
+from backend.app.dependencies import resolve_usable_quotes_async
 from backend.app.domain.portfolio import calculate_portfolio_valuation
 from backend.app.routers.auth import extract_authenticated_user_id, get_current_user_id
 from fastapi import APIRouter, Depends, Request
@@ -97,8 +97,9 @@ async def get_portfolio_summary(
     if p["user_id"] != user_id:
         raise ForbiddenException(message="Forbidden: You do not own this portfolio.")
 
-    # Gather prices from verified observations
-    quotes = {sym: obs["price"] for sym, obs in VERIFIED_OBSERVATIONS.items()}
+    # Gather live/environment-appropriate prices for portfolio holdings
+    resolved_quotes = await resolve_usable_quotes_async(h["symbol"] for h in p["holdings"])
+    quotes = {sym: q.price for sym, q in resolved_quotes.items()}
     sectors = {
         "RELIANCE": "Energy & Retail",
         "TCS": "Technology",

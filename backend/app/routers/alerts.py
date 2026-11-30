@@ -22,13 +22,10 @@ import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from backend.app.adapters.market_data_provider import (
-    INSTRUMENT_REGISTRY,
-    VERIFIED_OBSERVATIONS,
-    RealMarketDataProvider,
-)
+from backend.app.adapters.market_data_provider import INSTRUMENT_REGISTRY
 from backend.app.core.envelope import create_response_envelope
 from backend.app.database import get_db
+from backend.app.dependencies import resolve_usable_quotes_async
 from backend.app.domain.alerts_service import (
     _ALERT_RULES_STORE,
     _NOTIFICATIONS_STORE,
@@ -45,7 +42,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 router = APIRouter(prefix="/alerts", tags=["Smart Alerts & Rules"])
 alerts_service = AlertsService()
 logger = logging.getLogger(__name__)
-market_provider = RealMarketDataProvider(force_cache=True, allow_fixture_fallback=True)
 
 
 def _to_uuid(val: str) -> uuid.UUID:
@@ -406,18 +402,15 @@ async def evaluate_user_alerts(
     cid = getattr(request.state, "correlation_id", None)
     user_id = extract_authenticated_user_id(current_user)
 
-    # Fetch latest quotes for all supported instruments
+    # Fetch latest live/environment-appropriate quotes concurrently for all supported instruments
+    resolved_quotes = await resolve_usable_quotes_async(item["symbol"] for item in INSTRUMENT_REGISTRY)
     quotes = {}
-    for item in INSTRUMENT_REGISTRY:
-        sym = item["symbol"]
-        q = await market_provider.get_latest_quote(sym)
-        obs = VERIFIED_OBSERVATIONS.get(sym, {})
-        if q:
-            quotes[sym] = {
-                "price": q.price,
-                "change_percent": obs.get("change_pct", Decimal("0.0")),
-                "observation_date": q.observed_at.isoformat() if q.observed_at else "2026-10-16",
-            }
+    for sym, q in resolved_quotes.items():
+        quotes[sym] = {
+            "price": q.price,
+            "change_percent": q.change_pct if q.change_pct is not None else Decimal("0.0"),
+            "observation_date": q.observed_at.isoformat() if q.observed_at else None,
+        }
 
     portfolio_metrics = {
         "top_holding_pct": 33.33,

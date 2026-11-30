@@ -9,15 +9,10 @@ Exposes:
 - POST /portfolio-intelligence/scenario: Run customized hypothetical sector drawdown stress test
 """
 
-from decimal import Decimal
-
-from backend.app.adapters.market_data_provider import (
-    INSTRUMENT_REGISTRY,
-    VERIFIED_OBSERVATIONS,
-    RealMarketDataProvider,
-)
+from backend.app.adapters.market_data_provider import INSTRUMENT_REGISTRY
 from backend.app.core.envelope import create_response_envelope
 from backend.app.database import get_db
+from backend.app.dependencies import resolve_usable_quotes_async
 from backend.app.domain.paper_trading_service import PaperTradingEngine
 from backend.app.domain.portfolio_intelligence_service import (
     PortfolioIntelligenceService,
@@ -29,7 +24,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/portfolio-intelligence", tags=["Portfolio Intelligence & Scenarios"])
 intelligence_service = PortfolioIntelligenceService()
-market_provider = RealMarketDataProvider(force_cache=True, allow_fixture_fallback=True)
 paper_engine = PaperTradingEngine()
 
 
@@ -65,18 +59,16 @@ async def get_portfolio_intelligence(
         ]
         cash = 45000.00
 
-    # Fetch live quotes
-    quotes = {}
-    for item in INSTRUMENT_REGISTRY:
-        sym = item["symbol"]
-        q = await market_provider.get_latest_quote(sym)
-        obs = VERIFIED_OBSERVATIONS.get(sym, {})
-        if q:
-            quotes[sym] = {
-                "price": float(q.price),
-                "change_percent": float(obs.get("change_pct", Decimal("0.0"))),
-                "observation_date": q.observed_at.isoformat() if q.observed_at else "2026-10-16",
-            }
+    # Fetch live quotes concurrently
+    resolved_quotes = await resolve_usable_quotes_async(item["symbol"] for item in INSTRUMENT_REGISTRY)
+    quotes = {
+        sym: {
+            "price": float(q.price),
+            "change_percent": float(q.change_pct) if q.change_pct is not None else 0.0,
+            "observation_date": q.observed_at.isoformat() if q.observed_at else None,
+        }
+        for sym, q in resolved_quotes.items()
+    }
 
     report = intelligence_service.compute_intelligence(
         holdings=holdings,
@@ -111,12 +103,8 @@ async def run_scenario_stress_test(
         ]
         cash = 45000.00
 
-    quotes = {}
-    for item in INSTRUMENT_REGISTRY:
-        sym = item["symbol"]
-        q = await market_provider.get_latest_quote(sym)
-        if q:
-            quotes[sym] = {"price": float(q.price)}
+    resolved_quotes = await resolve_usable_quotes_async(item["symbol"] for item in INSTRUMENT_REGISTRY)
+    quotes = {sym: {"price": float(q.price)} for sym, q in resolved_quotes.items()}
 
     report = intelligence_service.compute_intelligence(
         holdings=holdings,
