@@ -29,6 +29,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
   const [loginLoading, setLoginLoading] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
+  const handlePanelUnauthorized = useCallback(() => {
+    setAdminAuthState('login');
+  }, []);
+
   // Overview State
   const [overviewData, setOverviewData] = useState<AdminOverviewResponse | null>(null);
   const [overviewLoading, setOverviewLoading] = useState<boolean>(false);
@@ -723,7 +727,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
     <AdminUsersPanel
       refreshTrigger={usersRefreshTick}
       onLoadingChange={setUsersLoading}
-      onUnauthorized={() => setAdminAuthState('login')}
+      onUnauthorized={handlePanelUnauthorized}
     />
   );
 
@@ -732,7 +736,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
       refreshTrigger={ordersRefreshTick}
       initialStatusFilter={ordersPresetStatus}
       onLoadingChange={setOrdersLoading}
-      onUnauthorized={() => setAdminAuthState('login')}
+      onUnauthorized={handlePanelUnauthorized}
     />
   );
 
@@ -871,7 +875,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
     <AdminErrorsPanel
       refreshTrigger={errorsRefreshTick}
       onLoadingChange={setErrorsLoading}
-      onUnauthorized={() => setAdminAuthState('login')}
+      onUnauthorized={handlePanelUnauthorized}
     />
   );
 

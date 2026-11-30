@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   apiClient,
   AdminOrderItem,
@@ -65,6 +65,11 @@ export const AdminOrdersPanel: React.FC<AdminOrdersPanelProps> = ({
   const [page, setPage] = useState<number>(1);
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
 
+  const onUnauthorizedRef = useRef(onUnauthorized);
+  const onLoadingChangeRef = useRef(onLoadingChange);
+  onUnauthorizedRef.current = onUnauthorized;
+  onLoadingChangeRef.current = onLoadingChange;
+
   // Sync optional preset status change from parent Overview link
   useEffect(() => {
     if (!initialStatusFilter) return;
@@ -95,7 +100,7 @@ export const AdminOrdersPanel: React.FC<AdminOrdersPanelProps> = ({
       return;
     }
     setLoading(true);
-    onLoadingChange?.(true);
+    onLoadingChangeRef.current?.(true);
     setErrorMsg(null);
     try {
       const queryParams = buildOrderQueryParams(filters, page, true);
@@ -106,15 +111,15 @@ export const AdminOrdersPanel: React.FC<AdminOrdersPanelProps> = ({
       }
     } catch (err: any) {
       if (err?.status === 401) {
-        onUnauthorized?.();
+        onUnauthorizedRef.current?.();
         return;
       }
       setErrorMsg(err?.message || 'Failed to load paper trading order records.');
     } finally {
       setLoading(false);
-      onLoadingChange?.(false);
+      onLoadingChangeRef.current?.(false);
     }
-  }, [filters, page, dateRangeError, onUnauthorized, onLoadingChange]);
+  }, [filters, page, dateRangeError]);
 
   useEffect(() => {
     fetchOrders();
