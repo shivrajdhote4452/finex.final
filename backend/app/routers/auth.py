@@ -14,8 +14,10 @@ from typing import Optional
 import jwt
 from backend.app.config import get_settings
 from backend.app.core.envelope import create_response_envelope
+from backend.app.core.middleware import extract_client_ip
 from backend.app.database import get_db
-from backend.app.domain.user_store import user_store
+from backend.app.domain.user_store import is_placeholder_google_subject, user_store
+from backend.app.models.core import User
 from backend.app.services.email_service import email_service
 from backend.app.services.password_service import (
     auth_rate_limiter,
@@ -27,6 +29,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger(__name__)
@@ -71,6 +74,7 @@ class SetPasswordRequest(BaseModel):
 
 class ResendVerificationRequest(BaseModel):
     email: str = Field(..., description="User email address")
+    password: Optional[str] = Field(None, description="Account password (optional if re-verifying known credentials)")
 
 
 class TokenResponse(BaseModel):
@@ -99,6 +103,10 @@ def is_token_revoked(token: str) -> bool:
     return user_store.is_token_revoked(token)
 
 
+JWT_ISSUER = "finex-api"
+JWT_AUDIENCE = "finex-clients"
+
+
 def create_access_token(user_id: str, email: str, name: str, provider: str = "google") -> str:
     """Generate a signed HS256 JWT access token with standard claims."""
     expires = datetime.now(timezone.utc) + timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
@@ -107,11 +115,25 @@ def create_access_token(user_id: str, email: str, name: str, provider: str = "go
         "email": email,
         "name": name,
         "provider": provider,
+        "iss": JWT_ISSUER,
+        "purpose": "access",
         "jti": str(uuid.uuid4()),
         "exp": expires,
         "iat": datetime.now(timezone.utc),
     }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def extract_authenticated_user_id(current_user: dict) -> str:
+    """Fail-closed helper returning verified user subject ID or raising HTTP 401."""
+    raw_uid = current_user.get("sub") if isinstance(current_user, dict) else None
+    if not isinstance(raw_uid, str) or not raw_uid.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication session: missing subject identifier",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return raw_uid.strip()
 
 
 def is_owner(user: object) -> bool:
@@ -185,14 +207,56 @@ async def get_current_user_id(
         )
 
     try:
-        payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
-        if not payload.get("sub"):
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+            options={"verify_aud": False, "require": ["sub", "exp"]},
+        )
+        sub = payload.get("sub")
+        if not isinstance(sub, str) or not sub.strip():
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token claims: missing subject identifier",
                 headers={"WWW-Authenticate": "Bearer"},
             )
+        if "iss" in payload and payload["iss"] != JWT_ISSUER:
+            raise jwt.InvalidIssuerError("Untrusted token issuer")
+        if "aud" in payload and payload["aud"] != JWT_AUDIENCE:
+            raise jwt.InvalidAudienceError("Untrusted token audience")
+        if payload.get("purpose") not in (None, "access"):
+            raise jwt.InvalidTokenError("Unsupported token purpose")
+
+        # If user record exists in PostgreSQL, enforce active account state fail-closed.
+        if db is not None:
+            savepoint = await db.begin_nested() if db.in_transaction() else None
+            try:
+                res = await db.execute(select(User.is_active).where(User.id == sub.strip()))
+                is_active = res.scalar_one_or_none()
+                if is_active is False:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Account is disabled or inactive",
+                    )
+                if savepoint is not None and savepoint.is_active:
+                    await savepoint.commit()
+            except HTTPException:
+                raise
+            except Exception:
+                if savepoint is not None:
+                    try:
+                        await savepoint.rollback()
+                    except Exception:
+                        pass
+                elif db.in_transaction():
+                    try:
+                        await db.rollback()
+                    except Exception:
+                        pass
+
         return payload
+    except HTTPException:
+        raise
     except jwt.PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -201,13 +265,69 @@ async def get_current_user_id(
         ) from None
 
 
-async def require_owner(current_user: dict = Depends(get_current_user_id)) -> dict:
+async def require_owner(
+    current_user: dict = Depends(get_current_user_id),
+    db: Optional[AsyncSession] = Depends(get_db),
+) -> dict:
     """FastAPI dependency to enforce owner-only access. Refuses non-owners with HTTP 403."""
+    # 1. Token claims must declare google provider and match configured owner email
     if current_user.get("provider") != "google" or not is_owner(current_user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Forbidden: Sandbox controls and accounts are restricted to the platform owner.",
         )
+
+    uid = current_user.get("sub")
+    if not uid:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Token subject identifier is missing.",
+        )
+
+    # 2. Database identity must exist
+    user = await user_store.get_user_by_id_db(uid, db=db)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Owner user account not found in database.",
+        )
+
+    # 3. Database identity must correspond to the token and configured owner
+    settings = get_settings()
+    owner_email = (getattr(settings, "OWNER_EMAIL", None) or "").strip().lower()
+    if not owner_email or not user.email or user.email.strip().lower() != owner_email:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Database identity does not match configured owner email.",
+        )
+
+    token_email = (current_user.get("email") or "").strip().lower()
+    if token_email != user.email.strip().lower():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Token email does not match database user email.",
+        )
+
+    if user.provider != "google":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Database identity provider must be google.",
+        )
+
+    # 4. Database identity must be active
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Account is inactive or disabled.",
+        )
+
+    # 5. Database identity must meet verification requirements
+    if not user.email_verified and not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Account identity is unverified.",
+        )
+
     return current_user
 
 
@@ -248,13 +368,25 @@ async def google_auth_callback(
         google_sub = id_info["sub"]
         email = id_info.get("email") or f"{google_sub}@google.user"
         name = id_info.get("name") or "Investor"
-        google_email_verified = bool(id_info.get("email_verified", False))
+        raw_email_verified = id_info.get("email_verified")
+        # Explicit confirmation: strictly boolean True or string "true"
+        is_explicitly_verified = (raw_email_verified is True) or (
+            isinstance(raw_email_verified, str) and raw_email_verified.strip().lower() == "true"
+        )
+        google_email_verified = bool(is_explicitly_verified)
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=f"Google ID token verification failed: {str(e)}",
             headers={"WWW-Authenticate": "Bearer"},
         ) from None
+
+    # Owner/Admin security gate: fail closed before any persistence or linking
+    if is_owner({"email": email, "provider": "google"}) and not is_explicitly_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Owner access requires a verified Google account with confirmed email verification.",
+        )
 
     # Persist user in PostgreSQL using verified unique provider and subject
     try:
@@ -274,6 +406,12 @@ async def google_auth_callback(
             )
         raise
 
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is disabled. Please contact support.",
+        )
+
     token = create_access_token(user_id=user.id, email=user.email, name=user.name, provider="google")
 
     data = TokenResponse(
@@ -282,6 +420,147 @@ async def google_auth_callback(
         user_id=user.id,
         email=user.email,
         name=user.name,
+    )
+    return create_response_envelope(data.model_dump(), correlation_id=cid)
+
+
+@router.post(
+    "/admin-google",
+    summary="Admin Google OAuth Authentication",
+    description="Authenticates the platform owner via Google ID Token for the Admin Portal. Strictly rejects non-owners with HTTP 403 Forbidden.",
+)
+async def admin_google_auth(
+    request: Request,
+    payload: GoogleLoginRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    cid = getattr(request.state, "correlation_id", "none")
+    settings = get_settings()
+    raw_token = payload.id_token.strip()
+
+    # Determine permitted audiences - accepts configured client ID and standard FinEx web client ID
+    KNOWN_WEB_CLIENT_ID = "71626572471-2333p55kgim64b3738oabca9l9ss9th0.apps.googleusercontent.com"
+    allowed_audiences = [KNOWN_WEB_CLIENT_ID]
+
+    configured_aud = settings.GOOGLE_CLIENT_ID
+    if configured_aud and configured_aud not in ["placeholder-google-client-id", "finex-dev-client-id"]:
+        if configured_aud not in allowed_audiences:
+            allowed_audiences.append(configured_aud)
+
+    # 1. Verify Google ID token cryptographically
+    try:
+        id_info = google_id_token.verify_oauth2_token(
+            raw_token,
+            google_requests.Request(),
+            audience=allowed_audiences if len(allowed_audiences) > 1 else allowed_audiences[0],
+        )
+        iss = id_info.get("iss", "")
+        if iss not in ["accounts.google.com", "https://accounts.google.com"]:
+            raise ValueError(f"Untrusted token issuer: {iss}")
+
+        google_sub = id_info["sub"]
+        email = id_info.get("email") or f"{google_sub}@google.user"
+        name = id_info.get("name") or "Platform Owner"
+        raw_email_verified = id_info.get("email_verified")
+        # Explicit confirmation: strictly boolean True or string "true"
+        is_explicitly_verified = (raw_email_verified is True) or (
+            isinstance(raw_email_verified, str) and raw_email_verified.strip().lower() == "true"
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Google ID token verification failed: {str(e)}",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from None
+
+    # 2. Server-side authorization check: Strictly owner only!
+    if not is_owner({"email": email, "provider": "google"}):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Admin portal access is strictly restricted to the platform owner.",
+        )
+
+    # 3. Explicit Google email verification check: fail closed
+    if not is_explicitly_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Owner access requires a verified Google account with confirmed email verification.",
+        )
+
+    # 4. Strict Read-Only Owner Lookup (Fail closed: No user creation, no relinking, no writes)
+    clean_email = email.strip().lower()
+    user = await user_store.get_user_by_email_db(clean_email, db=db)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Configured owner account not found in database.",
+        )
+
+    # 5. Verify configured owner email and database identity consistency
+    configured_owner_email = (settings.OWNER_EMAIL or "").strip().lower()
+    if (
+        not configured_owner_email
+        or user.email.strip().lower() != configured_owner_email
+        or clean_email != configured_owner_email
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Database owner identity mismatch.",
+        )
+
+    # 6. Verify Google subject consistency: strictly fail closed unless owner account has a
+    # real, non-placeholder Google subject that exactly matches the verified Google ID token.
+    existing_google_sub = user.google_subject or (user.provider_subject if user.provider == "google" else None)
+    if not existing_google_sub:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Owner account is not bound to a Google identity. A verified Google subject is required.",
+        )
+    if is_placeholder_google_subject(existing_google_sub):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Owner account has a placeholder Google identity. Setup required before admin access.",
+        )
+    if existing_google_sub != google_sub:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Google subject mismatch for platform owner.",
+        )
+
+    # 7. Fail closed if disabled or unverified
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Owner account is disabled.",
+        )
+
+    if not user.email_verified and not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Forbidden: Owner account identity is unverified.",
+        )
+
+    user_name = name or (user.email.split("@")[0] if user.email else "Platform Owner")
+    try:
+        profile = await user_store.get_profile_db(user.id, db=db)
+        if profile and profile.full_name:
+            user_name = profile.full_name
+    except Exception:
+        pass
+
+    token = create_access_token(
+        user_id=user.id,
+        email=user.email,
+        name=user_name,
+        provider="google",
+    )
+
+    data = TokenResponse(
+        access_token=token,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        user_id=user.id,
+        email=user.email,
+        name=user_name,
     )
     return create_response_envelope(data.model_dump(), correlation_id=cid)
 
@@ -313,18 +592,95 @@ async def signup_with_email(
             detail=pw_err or "Password does not meet complexity requirements.",
         )
 
+    has_smtp = bool(settings.SMTP_HOST)
+    is_test = email_service._is_test_mode()
+
+    if not has_smtp and not is_test:
+        resp_data = {
+            "sent": False,
+            "email": clean_email,
+            "message": "Account registration via email is currently unavailable because transactional email is not configured. Please sign in with Google or contact support.",
+            "delivery_status": "smtp_not_configured",
+        }
+        return create_response_envelope(resp_data, correlation_id=cid)
+
+    generic_signup_message = (
+        "If this email address is not already registered, a verification link has been sent. "
+        "Please check your inbox to activate your account."
+    )
+
     existing_user = await user_store.get_user_by_email_db(clean_email, db=db)
     if existing_user:
-        if existing_user.password_hash:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="An account with this email address already exists. Please sign in or reset your password.",
+        # OWASP Anti-Enumeration Defense:
+        # Return identical 200 response without leaking account existence.
+        # Do NOT modify the existing user's password, data, or credentials.
+        profile = await user_store.get_profile_db(existing_user.id, db=db)
+        recipient_name = (profile.full_name if profile and profile.full_name else None) or "Investor"
+
+        if not (existing_user.email_verified or existing_user.is_verified):
+            # OWASP Pre-Account Takeover Defense:
+            # An unverified account has not proven ownership of the email inbox.
+            # Do NOT mutate existing_user.password_hash during signup (avoids race conditions with concurrent requests
+            # or simultaneous verification clicks).
+            # Instead, bind the intended password hash cryptographically to the verification token,
+            # and invalidate older unconsumed tokens so only this newly requested token can activate the account.
+            from backend.app.services.password_service import create_verification_token
+
+            new_pw_hash = hash_password(payload.password)
+            clean_name = payload.name.strip() if payload.name else recipient_name
+
+            raw_token = create_verification_token(
+                user_id=existing_user.id,
+                pending_password_hash=new_pw_hash,
             )
+            await user_store.create_auth_token_db(
+                user_id=existing_user.id,
+                token_type="email_verification",
+                expires_in_minutes=settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 60,
+                raw_token=raw_token,
+                db=db,
+            )
+            if db:
+                await db.commit()  # Release DB transaction before external SMTP network call
+            try:
+                delivery = await email_service.send_verification_email(
+                    to_email=clean_email,
+                    name=clean_name or "Investor",
+                    raw_token=raw_token,
+                )
+            except Exception as e:
+                logger.error("Failed to dispatch verification email to existing user %s: %s", clean_email, e)
+                delivery = {"status": "failed", "delivered": False, "error": str(e)}
         else:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="An account with this email already exists via Google Sign-In. Please sign in with Google or use forgot password to add a password.",
-            )
+            # Account is already verified: NEVER modify password, profile, or credentials!
+            try:
+                delivery = await email_service.send_existing_account_notification(
+                    to_email=clean_email,
+                    name=recipient_name,
+                )
+            except Exception as e:
+                logger.error("Failed to dispatch account notice to %s: %s", clean_email, e)
+                delivery = {"status": "failed", "delivered": False, "error": str(e)}
+
+        delivery_status = delivery.get("status") if isinstance(delivery, dict) else "unknown"
+        is_delivered = bool(delivery.get("delivered")) or delivery_status == "test_captured"
+
+        if not is_delivered:
+            resp_data = {
+                "sent": False,
+                "email": clean_email,
+                "message": "Verification email could not be delivered due to a mail server issue. Please try again later, use resend verification, or sign in with Google.",
+                "delivery_status": delivery_status or "failed",
+            }
+            return create_response_envelope(resp_data, correlation_id=cid)
+
+        resp_data = {
+            "sent": True,
+            "email": clean_email,
+            "message": generic_signup_message,
+            "delivery_status": delivery_status,
+        }
+        return create_response_envelope(resp_data, correlation_id=cid)
 
     hashed = hash_password(payload.password)
     clean_name = payload.name.strip() if payload.name else "Investor"
@@ -336,34 +692,51 @@ async def signup_with_email(
         db=db,
     )
 
-    # Generate single-use verification token valid for configured hours
-    raw_token = await user_store.create_auth_token_db(
+    # Generate single-use verification token binding initial password hash
+    from backend.app.services.password_service import create_verification_token
+
+    raw_token = create_verification_token(
+        user_id=new_user.id,
+        pending_password_hash=hashed,
+    )
+    await user_store.create_auth_token_db(
         user_id=new_user.id,
         token_type="email_verification",
         expires_in_minutes=settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 60,
+        raw_token=raw_token,
         db=db,
     )
+    if db:
+        await db.commit()  # Release DB transaction before external SMTP network call
 
     # Dispatch verification email
-    delivery = await email_service.send_verification_email(
-        to_email=clean_email,
-        name=clean_name,
-        raw_token=raw_token,
-    )
+    try:
+        delivery = await email_service.send_verification_email(
+            to_email=clean_email,
+            name=clean_name,
+            raw_token=raw_token,
+        )
+    except Exception as e:
+        logger.error("Failed to dispatch verification email to new user %s: %s", clean_email, e)
+        delivery = {"status": "failed", "delivered": False, "error": str(e)}
 
-    if delivery.get("delivered"):
-        delivery_msg = "Account created successfully. Please check your email to verify your address."
-    elif delivery.get("status") == "test_captured":
-        delivery_msg = "Account created. Verification token captured in test buffer."
-    else:
-        delivery_msg = "Account created. Email delivery is currently unavailable; please contact an administrator."
+    delivery_status = delivery.get("status") if isinstance(delivery, dict) else "unknown"
+    is_delivered = bool(delivery.get("delivered")) or delivery_status == "test_captured"
+
+    if not is_delivered:
+        resp_data = {
+            "sent": False,
+            "email": clean_email,
+            "message": "Verification email could not be delivered due to a mail server issue. Please try again later, use resend verification, or sign in with Google.",
+            "delivery_status": delivery_status or "failed",
+        }
+        return create_response_envelope(resp_data, correlation_id=cid)
 
     resp_data = {
-        "created": True,
-        "user_id": new_user.id,
+        "sent": True,
         "email": clean_email,
-        "message": delivery_msg,
-        "delivery_status": delivery.get("status"),
+        "message": generic_signup_message,
+        "delivery_status": delivery_status,
     }
     return create_response_envelope(resp_data, correlation_id=cid)
 
@@ -378,19 +751,15 @@ async def verify_email_token(
     cid = getattr(request.state, "correlation_id", "none")
     raw_token = payload.token.strip()
 
-    user_id = await user_store.verify_and_consume_auth_token_db(
+    user = await user_store.verify_and_consume_email_verification_token_db(
         raw_token=raw_token,
-        token_type="email_verification",
         db=db,
     )
-    if not user_id:
+    if not user:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid, expired, or previously used verification link. Please request a new one.",
         )
-
-    await user_store.mark_email_verified_db(user_id=user_id, db=db)
-    user = await user_store.get_user_by_id_db(user_id=user_id, db=db)
 
     resp_data = {
         "verified": True,
@@ -413,7 +782,7 @@ async def login_with_email(
     """
     cid = getattr(request.state, "correlation_id", "none")
     clean_email = payload.email.strip().lower()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = extract_client_ip(request)
 
     # Check brute-force rate limiter
     is_locked, retry_after = auth_rate_limiter.check_login_rate_limit(f"email:{clean_email}")
@@ -493,7 +862,7 @@ async def forgot_password(
     """
     cid = getattr(request.state, "correlation_id", "none")
     clean_email = payload.email.strip().lower()
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = extract_client_ip(request)
 
     is_limited, retry_after = auth_rate_limiter.check_and_record_forgot_request(f"forgot:{clean_email}")
     if not is_limited:
@@ -506,17 +875,36 @@ async def forgot_password(
             headers={"Retry-After": str(retry_after)},
         )
 
+    has_smtp = bool(settings.SMTP_HOST)
+    is_test = email_service._is_test_mode()
+
+    if not has_smtp and not is_test:
+        resp_data = {
+            "sent": False,
+            "message": "Password reset via email is currently unavailable because transactional email is not configured. Please sign in with Google or contact support.",
+            "delivery_status": "smtp_not_configured",
+        }
+        return create_response_envelope(resp_data, correlation_id=cid)
+
     user = await user_store.get_user_by_email_db(clean_email, db=db)
     if user and user.is_active:
         profile = await user_store.get_profile_db(user.id, db=db)
         display_name = profile.full_name if profile and profile.full_name else clean_email.split("@")[0]
 
+        # Invalidate any previous unconsumed password_reset tokens before issuing a new one
+        await user_store.invalidate_user_tokens_db(
+            user_id=user.id,
+            token_type="password_reset",
+            db=db,
+        )
         raw_token = await user_store.create_auth_token_db(
             user_id=user.id,
             token_type="password_reset",
             expires_in_minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES,
             db=db,
         )
+        if db:
+            await db.commit()  # Release DB transaction before external SMTP network call
         delivery = await email_service.send_password_reset_email(
             to_email=user.email,
             name=display_name,
@@ -524,15 +912,16 @@ async def forgot_password(
         )
         if not delivery.get("delivered") and delivery.get("status") != "test_captured":
             logger.warning(
-                "Password reset email for %s could not be delivered: status=%s",
-                clean_email,
+                "Password reset email delivery unsuccessful (correlation_id=%s): status=%s",
+                cid,
                 delivery.get("status"),
             )
 
-    # Safe generic response regardless of whether account was found
+    # Safe generic response regardless of whether account was found or mail delivery succeeded
     resp_data = {
         "sent": True,
         "message": "If an account exists for this email address, password reset instructions have been sent.",
+        "delivery_status": "delivered" if (has_smtp or is_test) else "queued",
     }
     return create_response_envelope(resp_data, correlation_id=cid)
 
@@ -585,32 +974,93 @@ async def resend_verification_email(
     cid = getattr(request.state, "correlation_id", "none")
     clean_email = payload.email.strip().lower()
 
+    has_smtp = bool(settings.SMTP_HOST)
+    is_test = email_service._is_test_mode()
+
+    if not has_smtp and not is_test:
+        resp_data = {
+            "sent": False,
+            "message": "Email verification resend is currently unavailable because transactional email is not configured. Please sign in with Google or contact support.",
+            "delivery_status": "smtp_not_configured",
+        }
+        return create_response_envelope(resp_data, correlation_id=cid)
+
     user = await user_store.get_user_by_email_db(clean_email, db=db)
-    if user and not (user.email_verified or user.is_verified):
+    if user and user.is_active and not (user.email_verified or user.is_verified):
         profile = await user_store.get_profile_db(user.id, db=db)
         display_name = profile.full_name if profile and profile.full_name else "Investor"
 
-        raw_token = await user_store.create_auth_token_db(
-            user_id=user.id,
-            token_type="email_verification",
-            expires_in_minutes=settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 60,
-            db=db,
-        )
-        delivery = await email_service.send_verification_email(
-            to_email=user.email,
-            name=display_name,
-            raw_token=raw_token,
-        )
+        if payload.password:
+            # User supplied credentials during resend: validate and bind them cryptographically
+            is_valid, pw_err = validate_password_strength(payload.password)
+            if not is_valid:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=pw_err or "Password does not meet complexity requirements.",
+                )
+            new_pw_hash = hash_password(payload.password)
+            from backend.app.services.password_service import create_verification_token
+
+            await user_store.invalidate_user_tokens_db(
+                user_id=user.id,
+                token_type="email_verification",
+                db=db,
+            )
+            raw_token = create_verification_token(
+                user_id=user.id,
+                pending_password_hash=new_pw_hash,
+            )
+            await user_store.create_auth_token_db(
+                user_id=user.id,
+                token_type="email_verification",
+                expires_in_minutes=settings.EMAIL_VERIFICATION_EXPIRE_HOURS * 60,
+                raw_token=raw_token,
+                db=db,
+            )
+            if db:
+                await db.commit()  # Release DB transaction before external SMTP network call
+            delivery = await email_service.send_verification_email(
+                to_email=user.email,
+                name=display_name,
+                raw_token=raw_token,
+            )
+        else:
+            # OWASP Pre-Account Takeover Defense:
+            # When resend is requested WITHOUT supplying a password, DO NOT bind or reuse
+            # user.password_hash from the unverified database row. That password may have been
+            # chosen by an attacker during unverified initial registration.
+            # Instead, issue a secure single-use password setup / reset link so the inbox owner
+            # explicitly establishes their own password upon clicking.
+            await user_store.invalidate_user_tokens_db(
+                user_id=user.id,
+                token_type="password_reset",
+                db=db,
+            )
+            raw_token = await user_store.create_auth_token_db(
+                user_id=user.id,
+                token_type="password_reset",
+                expires_in_minutes=settings.PASSWORD_RESET_EXPIRE_MINUTES,
+                db=db,
+            )
+            if db:
+                await db.commit()  # Release DB transaction before external SMTP network call
+            delivery = await email_service.send_password_reset_email(
+                to_email=user.email,
+                name=display_name,
+                raw_token=raw_token,
+            )
+
         if not delivery.get("delivered") and delivery.get("status") != "test_captured":
             logger.warning(
-                "Verification resend email for %s could not be delivered: status=%s",
-                clean_email,
+                "Verification resend email could not be delivered (user_id=%s): status=%s",
+                user.id,
                 delivery.get("status"),
             )
 
     resp_data = {
         "sent": True,
         "message": "If this account is registered and unverified, a new verification link has been sent.",
+        "delivery_status": "delivered" if (has_smtp or is_test) else "queued",
     }
     return create_response_envelope(resp_data, correlation_id=cid)
 
@@ -641,8 +1091,8 @@ async def set_account_password(
     if not user:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User account not found.")
 
-    # If user already has a password and logged in via local password, require current_password
-    if user.password_hash and current_user.get("provider") != "google":
+    # If account already has a password, always verify current_password regardless of login provider
+    if user.password_hash:
         if not payload.current_password or not verify_password(payload.current_password, user.password_hash):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -668,19 +1118,33 @@ async def revoke_access_token(
     request: Request,
     payload: Optional[RevokeRequest] = None,
     authorization: Optional[str] = Header(None),
+    current_user: dict = Depends(get_current_user_id),
     db: AsyncSession = Depends(get_db),
 ):
-    """Revoke an active JWT token persistently in PostgreSQL to deny subsequent requests across restarts."""
+    """Revoke caller's active JWT token persistently in PostgreSQL to deny subsequent requests across restarts."""
+    caller_sub = extract_authenticated_user_id(current_user)
     token = None
     if payload and payload.token:
-        token = payload.token.strip()
+        candidate = payload.token.strip()
+        try:
+            cand_payload = jwt.decode(
+                candidate,
+                settings.JWT_SECRET_KEY,
+                algorithms=[settings.JWT_ALGORITHM],
+                options={"verify_aud": False, "verify_exp": False},
+            )
+        except jwt.PyJWTError:
+            raise HTTPException(status_code=400, detail="Provided token is invalid or untrusted") from None
+        if cand_payload.get("sub") != caller_sub:
+            raise HTTPException(status_code=403, detail="Forbidden: Cannot revoke another user's token")
+        token = candidate
     elif authorization and authorization.startswith("Bearer "):
         token = authorization.split(" ")[1].strip()
 
     if not token:
         raise HTTPException(status_code=400, detail="Token must be provided in payload or Authorization header")
 
-    await user_store.revoke_token_db(token, db=db)
+    await user_store.revoke_token_db(token, user_id=caller_sub, db=db)
     cid = getattr(request.state, "correlation_id", "none")
     return create_response_envelope({"revoked": True, "token_prefix": token[:10] + "..."}, correlation_id=cid)
 
@@ -696,7 +1160,7 @@ async def refresh_access_token(
     old_token = authorization.split(" ")[1].strip()
 
     # Revoke previous token in PostgreSQL on successful rotation
-    await user_store.revoke_token_db(old_token, db=db)
+    await user_store.revoke_token_db(old_token, user_id=user_info.get("sub"), db=db)
 
     new_token = create_access_token(
         user_id=user_info["sub"],

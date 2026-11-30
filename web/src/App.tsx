@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
 import { FinancialProvider } from './context/FinancialContext';
 import { ToastProvider } from './context/ToastContext';
-import { AppShell, NavigationTab } from './components/layout/AppShell';
+import { AppShell } from './components/layout/AppShell';
 import { ErrorBoundary } from './components/common/ErrorBoundary';
 import { WelcomeScreen } from './pages/WelcomeScreen';
 import { OnboardingScreen } from './pages/OnboardingScreen';
@@ -17,72 +17,51 @@ import { AlertsScreen } from './pages/AlertsScreen';
 import { GoalsScreen } from './pages/GoalsScreen';
 import { SpendingScreen } from './pages/SpendingScreen';
 import { SettingsScreen } from './pages/SettingsScreen';
+import { AdminPortal } from './pages/AdminPortal';
 import { PrivacyPolicyScreen } from './pages/PrivacyPolicyScreen';
 import { TermsOfServiceScreen } from './pages/TermsOfServiceScreen';
 import { apiClient } from './api/client';
+import {
+  VALID_TABS,
+  NavigationTab,
+  STORAGE_KEY_ACTIVE_TAB,
+  resolveLandingTab,
+  detectPublicPage,
+  isAdminPortalRoute,
+  isWorkspaceTabHash,
+  PublicPage,
+} from './domain/sessionNavigation';
 
-const VALID_TABS: NavigationTab[] = [
-  'overview',
-  'markets',
-  'indices',
-  'charts',
-  'portfolio',
-  'transactions',
-  'ask-finex',
-  'practice',
-  'alerts',
-  'goals',
-  'spending',
-  'settings',
-];
+export { VALID_TABS };
+export type { NavigationTab };
 
-const getSavedTab = (): NavigationTab => {
+export const getSavedTab = (): NavigationTab => {
   try {
-    const hash = window.location.hash.replace('#', '').trim() as NavigationTab;
-    if (VALID_TABS.includes(hash)) {
-      return hash;
-    }
-    const saved = localStorage.getItem('finex_active_tab') as NavigationTab;
-    if (VALID_TABS.includes(saved)) {
-      return saved;
-    }
+    const token = apiClient.getToken();
+    const hasActiveSession = Boolean(token && !apiClient.isTokenExpired(token));
+    const locationHash = typeof window !== 'undefined' ? window.location.hash : '';
+    const storedTab = typeof window !== 'undefined' ? localStorage.getItem(STORAGE_KEY_ACTIVE_TAB) : null;
+    return resolveLandingTab({ hasActiveSession, locationHash, storedTab });
   } catch {
-    // Fallback if storage access is restricted
+    return 'overview';
   }
-  return 'overview';
 };
 
-type PublicPage = 'privacy' | 'terms' | null;
-
-const detectPublicPage = (): PublicPage => {
+const detectCurrentPublicPage = (): PublicPage => {
   if (typeof window === 'undefined') return null;
-  const path = window.location.pathname.toLowerCase().replace(/\/$/, '');
-  const hash = window.location.hash.toLowerCase().replace('#', '').trim();
-  if (
-    path === '/privacy' ||
-    path === '/privacy-policy' ||
-    path === '/privacy.html' ||
-    hash === 'privacy' ||
-    hash === '/privacy'
-  ) {
-    return 'privacy';
-  }
-  if (
-    path === '/terms' ||
-    path === '/terms-of-service' ||
-    path === '/terms.html' ||
-    hash === 'terms' ||
-    hash === '/terms'
-  ) {
-    return 'terms';
-  }
-  return null;
+  return detectPublicPage(window.location.pathname, window.location.hash);
+};
+
+const detectIsAdminPortal = (): boolean => {
+  if (typeof window === 'undefined') return false;
+  return isAdminPortalRoute(window.location.pathname, window.location.hash);
 };
 
 export const AppContent: React.FC = () => {
   const [authState, setAuthState] = useState<'checking' | 'welcome' | 'onboarding' | 'authenticated'>('checking');
   const [currentTab, setCurrentTab] = useState<NavigationTab>(getSavedTab);
-  const [publicPage, setPublicPage] = useState<PublicPage>(detectPublicPage);
+  const [publicPage, setPublicPage] = useState<PublicPage>(detectCurrentPublicPage);
+  const [isAdminPortal, setIsAdminPortal] = useState<boolean>(detectIsAdminPortal);
 
   const openPrivacy = () => {
     window.history.pushState(null, '', '/privacy');
@@ -113,10 +92,11 @@ export const AppContent: React.FC = () => {
     setPublicPage(null);
   };
 
-  // Listen to browser navigation (back/forward) and hash changes for public pages
+  // Listen to browser navigation (back/forward) and hash changes for public pages and admin portal
   useEffect(() => {
     const handleLocationChange = () => {
-      setPublicPage(detectPublicPage());
+      setPublicPage(detectCurrentPublicPage());
+      setIsAdminPortal(detectIsAdminPortal());
     };
 
     window.addEventListener('popstate', handleLocationChange);
@@ -139,6 +119,11 @@ export const AppContent: React.FC = () => {
 
   // Sync hash changes (e.g., browser back/forward or manual hash updates)
   useEffect(() => {
+    // Only synchronize workspace tabs when user is actively authenticated
+    if (authState !== 'authenticated') {
+      return;
+    }
+
     const handleHashChange = () => {
       const hash = window.location.hash.replace('#', '').trim() as NavigationTab;
       if (VALID_TABS.includes(hash) && hash !== currentTab) {
@@ -154,7 +139,7 @@ export const AppContent: React.FC = () => {
       window.location.hash = currentTab;
     }
     return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [currentTab]);
+  }, [authState, currentTab]);
 
   // Fail-closed initial session check against FastAPI /users/me
   useEffect(() => {
@@ -162,6 +147,21 @@ export const AppContent: React.FC = () => {
     const checkSession = async () => {
       const token = apiClient.getToken();
       if (!token || apiClient.isTokenExpired(token)) {
+        if (typeof window !== 'undefined') {
+          const hash = window.location.hash.toLowerCase();
+          if (hash.includes('onboarding') || hash.includes('step=')) {
+            if (isMounted) setAuthState('onboarding');
+            return;
+          }
+          // Remove any stale workspace tab hash from unauthenticated URL
+          if (isWorkspaceTabHash(window.location.hash)) {
+            try {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search);
+            } catch {
+              window.location.hash = '';
+            }
+          }
+        }
         if (isMounted) setAuthState('welcome');
         return;
       }
@@ -179,6 +179,19 @@ export const AppContent: React.FC = () => {
         // If 401 Unauthorized, session has been revoked or invalidated by server
         if (err?.status === 401) {
           apiClient.setToken(null);
+          setCurrentTab('overview');
+          try {
+            localStorage.removeItem(STORAGE_KEY_ACTIVE_TAB);
+          } catch {}
+          if (typeof window !== 'undefined') {
+            if (isWorkspaceTabHash(window.location.hash)) {
+              try {
+                window.history.replaceState(null, '', window.location.pathname + window.location.search);
+              } catch {
+                window.location.hash = '';
+              }
+            }
+          }
           setAuthState('welcome');
           return;
         }
@@ -193,10 +206,88 @@ export const AppContent: React.FC = () => {
     };
 
     checkSession();
+
+    const handleHash = () => {
+      const hash = window.location.hash.toLowerCase();
+      if (hash.includes('onboarding') || hash.includes('step=')) {
+        if (isMounted && apiClient.isAuthenticated()) {
+          setAuthState('onboarding');
+        }
+      }
+    };
+    window.addEventListener('hashchange', handleHash);
+
     return () => {
       isMounted = false;
+      window.removeEventListener('hashchange', handleHash);
     };
   }, []);
+
+  const handleSignOut = async () => {
+    try {
+      await apiClient.auth.logout();
+    } catch {
+      // Ignore logout errors
+    }
+    setCurrentTab('overview');
+    try {
+      localStorage.removeItem(STORAGE_KEY_ACTIVE_TAB);
+    } catch {}
+    if (typeof window !== 'undefined') {
+      if (isWorkspaceTabHash(window.location.hash)) {
+        try {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch {
+          window.location.hash = '';
+        }
+      }
+    }
+    setAuthState('welcome');
+  };
+
+  const handleLoginSuccess = async () => {
+    // A fresh/new login must always land on Overview regardless of stale storage or hash
+    setCurrentTab('overview');
+    try {
+      localStorage.setItem(STORAGE_KEY_ACTIVE_TAB, 'overview');
+    } catch {}
+    if (typeof window !== 'undefined') {
+      window.location.hash = 'overview';
+    }
+
+    try {
+      const user = await apiClient.auth.getMe();
+      if (user && user.onboarding_completed) {
+        setAuthState('authenticated');
+      } else {
+        setAuthState('onboarding');
+      }
+    } catch (err: any) {
+      if (err?.status === 401) {
+        apiClient.setToken(null);
+        setAuthState('welcome');
+        return;
+      }
+      // Fall back on transient network/cold-start failure only when a valid session token is present
+      setAuthState(apiClient.isAuthenticated() ? 'authenticated' : 'welcome');
+    }
+  };
+
+  // Priority: If viewing dedicated Admin Portal (/admin or #admin), render outside AppShell
+  if (isAdminPortal) {
+    return (
+      <AdminPortal
+        onNavigateToApp={() => {
+          if (typeof window !== 'undefined') {
+            window.history.pushState(null, '', '/');
+            window.location.hash = 'overview';
+          }
+          setIsAdminPortal(false);
+          setPublicPage(null);
+        }}
+      />
+    );
+  }
 
   // Priority: If viewing a public legal page, render immediately without requiring auth
   if (publicPage === 'privacy') {
@@ -237,25 +328,26 @@ export const AppContent: React.FC = () => {
       <WelcomeScreen
         onOpenPrivacy={openPrivacy}
         onOpenTerms={openTerms}
-        onLoginSuccess={async () => {
-          try {
-            const user = await apiClient.auth.getMe();
-            if (user && user.onboarding_completed) {
-              setAuthState('authenticated');
-            } else {
-              setAuthState('onboarding');
-            }
-          } catch {
-            // When backend is offline or static Vercel deployment, grant entry to authenticated dashboard
-            setAuthState('authenticated');
-          }
-        }}
+        onLoginSuccess={handleLoginSuccess}
       />
     );
   }
 
   if (authState === 'onboarding') {
-    return <OnboardingScreen onComplete={() => setAuthState('authenticated')} />;
+    return (
+      <OnboardingScreen
+        onComplete={() => {
+          setCurrentTab('overview');
+          try {
+            localStorage.setItem(STORAGE_KEY_ACTIVE_TAB, 'overview');
+          } catch {}
+          if (typeof window !== 'undefined') {
+            window.location.hash = 'overview';
+          }
+          setAuthState('authenticated');
+        }}
+      />
+    );
   }
 
   return (
@@ -272,14 +364,7 @@ export const AppContent: React.FC = () => {
         {currentTab === 'alerts' && <AlertsScreen />}
         {currentTab === 'goals' && <GoalsScreen />}
         {currentTab === 'spending' && <SpendingScreen />}
-        {currentTab === 'settings' && (
-          <SettingsScreen
-            onSignOut={async () => {
-              await apiClient.auth.logout();
-              setAuthState('welcome');
-            }}
-          />
-        )}
+        {currentTab === 'settings' && <SettingsScreen onSignOut={handleSignOut} />}
       </ErrorBoundary>
     </AppShell>
   );

@@ -28,14 +28,21 @@ async def check_db_ready() -> Dict[str, Any]:
             return {"status": "down", "error": str(e)}
 
     try:
+        import asyncio
+
         from backend.app.database import engine
         from sqlalchemy import text
 
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
+        async def _ping_db():
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+
+        await asyncio.wait_for(_ping_db(), timeout=5.0)
         return {"status": "ok", "message": "Database ping succeeded"}
+    except asyncio.TimeoutError:
+        return {"status": "down", "error": "Database connection timed out after 5.0s"}
     except Exception as e:
-        return {"status": "down", "error": f"{type(e).__name__}: {str(e)}"}
+        return {"status": "down", "error": f"{type(e).__name__}: Database connection failed"}
 
 
 class LivenessData(BaseModel):
@@ -90,7 +97,9 @@ async def get_readiness(request: Request, response: Response):
 
     deps = {"database": db_status.get("status")}
     if db_status.get("error"):
-        deps["database_error"] = str(db_status.get("error"))
+        settings = getattr(request.app.state, "settings", None)
+        is_prod = getattr(getattr(settings, "ENVIRONMENT", None), "value", "") == "production"
+        deps["database_error"] = "Database connectivity check failed" if is_prod else str(db_status.get("error"))
 
     data = ReadinessData(
         status="ok" if is_ready else "degraded",

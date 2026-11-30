@@ -122,6 +122,151 @@ export interface OptionPositionItem {
   underlying_spot: number;
 }
 
+export interface AdminUserItem {
+  id: string;
+  email: string;
+  display_name?: string | null;
+  full_name?: string | null;
+  country?: string;
+  is_active: boolean;
+  email_verified: boolean;
+  onboarding_completed: boolean;
+  risk_band?: string | null;
+  experience_level?: string | null;
+  created_at?: string | null;
+}
+
+export interface AdminUsersResponse {
+  users: AdminUserItem[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+}
+
+export interface AdminOrderItem {
+  id: string;
+  user_id: string;
+  user_email?: string | null;
+  symbol: string;
+  side: string;
+  order_type: string;
+  quantity: number;
+  limit_price?: number | null;
+  fill_price?: number | null;
+  fee: number;
+  status: string;
+  rejection_reason?: string | null;
+  created_at?: string | null;
+}
+
+export interface AdminOrdersResponse {
+  orders: AdminOrderItem[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  overall_total?: number;
+  status_counts?: Record<string, number>;
+  scope_notice?: string;
+}
+
+export interface AdminOverviewResponse {
+  total_users: number;
+  verified_users: number;
+  unverified_users: number;
+  onboarding_completed_users: number;
+  total_orders: number;
+  orders_by_status: Record<string, number>;
+  recent_rejected_orders: AdminOrderItem[];
+  recent_orders?: AdminOrderItem[];
+  orders_scope_notice?: string;
+}
+
+export interface AdminSystemHealthResponse {
+  backend: {
+    status: string;
+    app: string;
+    environment: string;
+    version: string;
+  };
+  database: {
+    status: string;
+    message?: string;
+    error?: string;
+    details?: any;
+  };
+  market_data: {
+    mode: string;
+    allow_fixtures: boolean;
+    enable_demo_simulation: boolean;
+  };
+  angel_one: {
+    is_configured: boolean;
+    missing_fields?: string[];
+    has_api_key?: boolean;
+    has_client_id?: boolean;
+    has_mpin?: boolean;
+    has_totp_secret?: boolean;
+    smartapi_library_available?: boolean;
+    is_circuit_open?: boolean;
+    has_active_session?: boolean;
+    error?: string;
+    status?: string;
+    verification_note?: string;
+  };
+  email: {
+    is_configured: boolean;
+    host: string;
+    port?: number | null;
+    use_tls?: boolean | null;
+    from_email: string;
+    verification_note?: string;
+  };
+}
+
+export interface AdminMeResponse {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  is_active: boolean;
+  email_verified: boolean;
+}
+
+export interface AdminErrorItem {
+  id: string;
+  correlation_id?: string | null;
+  endpoint: string;
+  method: string;
+  status_code: number;
+  error_type: string;
+  category: string;
+  feature_area: string;
+  sanitized_message: string;
+  user_id?: string | null;
+  created_at?: string | null;
+}
+
+export interface AdminErrorsResponse {
+  errors: AdminErrorItem[];
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  scope_notice?: string;
+}
+
+export interface AdminErrorSummaryResponse {
+  total_errors: number;
+  server_errors_5xx: number;
+  client_errors_4xx: number;
+  last_24h_errors: number;
+  errors_by_category: Record<string, number>;
+  errors_by_feature: Record<string, number>;
+  scope_notice?: string;
+}
+
 class ApiError extends Error {
   code: string;
   status: number;
@@ -138,12 +283,17 @@ class ApiError extends Error {
 
 class ApiClient {
   private token: string | null = null;
-
-  constructor() {
-    this.token = localStorage.getItem('finex_access_token');
-  }
+  private adminToken: string | null = null;
 
   private authStateListeners: Set<(isAuthenticated: boolean) => void> = new Set();
+  private adminAuthStateListeners: Set<(isAdminAuthenticated: boolean) => void> = new Set();
+
+  constructor() {
+    if (typeof localStorage !== 'undefined') {
+      this.token = localStorage.getItem('finex_access_token');
+      this.adminToken = localStorage.getItem('finex_admin_access_token');
+    }
+  }
 
   public onAuthStateChange(listener: (isAuthenticated: boolean) => void): () => void {
     this.authStateListeners.add(listener);
@@ -164,19 +314,42 @@ class ApiClient {
     }
   }
 
+  public onAdminAuthStateChange(listener: (isAdminAuthenticated: boolean) => void): () => void {
+    this.adminAuthStateListeners.add(listener);
+    listener(this.isAdminAuthenticated());
+    return () => {
+      this.adminAuthStateListeners.delete(listener);
+    };
+  }
+
+  private notifyAdminAuthStateListeners(): void {
+    const isAuth = this.isAdminAuthenticated();
+    for (const listener of this.adminAuthStateListeners) {
+      try {
+        listener(isAuth);
+      } catch (err) {
+        console.error('Error in admin auth state listener', err);
+      }
+    }
+  }
+
   public isTokenExpired(token?: string | null): boolean {
-    const t = token ?? this.token ?? localStorage.getItem('finex_access_token');
+    const t = token ?? this.token ?? (typeof localStorage !== 'undefined' ? localStorage.getItem('finex_access_token') : null);
     if (!t) return true;
     try {
       const parts = t.split('.');
       if (parts.length !== 3) return true;
-      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (base64.length % 4 !== 0) {
+        base64 += '=';
+      }
       const json = JSON.parse(atob(base64));
       if (typeof json.exp === 'number') {
         // Expired if current time in seconds is >= exp (with 30s grace window)
         return Date.now() / 1000 >= json.exp - 30;
       }
-      return false;
+      // Fail closed when token lacks a numeric expiry claim
+      return true;
     } catch {
       return true;
     }
@@ -188,7 +361,10 @@ class ApiClient {
     try {
       const parts = t.split('.');
       if (parts.length !== 3) return null;
-      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      let base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      while (base64.length % 4 !== 0) {
+        base64 += '=';
+      }
       return JSON.parse(atob(base64));
     } catch {
       return null;
@@ -198,10 +374,15 @@ class ApiClient {
   public setToken(token: string | null): void {
     const prev = this.token;
     this.token = token;
-    if (token) {
-      localStorage.setItem('finex_access_token', token);
-    } else {
-      localStorage.removeItem('finex_access_token');
+    if (typeof localStorage !== 'undefined') {
+      if (token) {
+        localStorage.setItem('finex_access_token', token);
+      } else {
+        localStorage.removeItem('finex_access_token');
+        try {
+          localStorage.removeItem('finex_active_tab');
+        } catch {}
+      }
     }
     if (prev !== token) {
       this.notifyAuthStateListeners();
@@ -209,18 +390,53 @@ class ApiClient {
   }
 
   public getToken(): string | null {
-    if (!this.token) {
+    if (!this.token && typeof localStorage !== 'undefined') {
       this.token = localStorage.getItem('finex_access_token');
     }
     if (this.token && this.isTokenExpired(this.token)) {
       this.token = null;
-      localStorage.removeItem('finex_access_token');
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('finex_access_token');
+      }
     }
     return this.token;
   }
 
   public isAuthenticated(): boolean {
     const t = this.getToken();
+    return Boolean(t && !this.isTokenExpired(t));
+  }
+
+  public setAdminToken(token: string | null): void {
+    const prev = this.adminToken;
+    this.adminToken = token;
+    if (typeof localStorage !== 'undefined') {
+      if (token) {
+        localStorage.setItem('finex_admin_access_token', token);
+      } else {
+        localStorage.removeItem('finex_admin_access_token');
+      }
+    }
+    if (prev !== token) {
+      this.notifyAdminAuthStateListeners();
+    }
+  }
+
+  public getAdminToken(): string | null {
+    if (!this.adminToken && typeof localStorage !== 'undefined') {
+      this.adminToken = localStorage.getItem('finex_admin_access_token');
+    }
+    if (this.adminToken && this.isTokenExpired(this.adminToken)) {
+      this.adminToken = null;
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem('finex_admin_access_token');
+      }
+    }
+    return this.adminToken;
+  }
+
+  public isAdminAuthenticated(): boolean {
+    const t = this.getAdminToken();
     return Boolean(t && !this.isTokenExpired(t));
   }
 
@@ -235,9 +451,11 @@ class ApiClient {
       ...(options.headers as Record<string, string>),
     };
 
-    const token = this.getToken();
-    if (token && !headers['Authorization']) {
-      headers['Authorization'] = `Bearer ${token}`;
+    const isAdminEndpoint = endpoint.startsWith('/admin') || endpoint === '/auth/admin-google';
+    const activeToken = isAdminEndpoint ? this.getAdminToken() : this.getToken();
+
+    if (activeToken && !headers['Authorization']) {
+      headers['Authorization'] = `Bearer ${activeToken}`;
     }
 
     const controller = new AbortController();
@@ -266,12 +484,17 @@ class ApiClient {
       clearTimeout(timeoutId);
     }
 
-    // Handle 401 Unauthorized globally (except for public auth check)
+    // Handle 401 Unauthorized globally for protected routes with complete session isolation
     if (response.status === 401) {
-      if (!endpoint.includes('/auth/google') && !endpoint.includes('/auth/login')) {
-        this.setToken(null);
+      if (!endpoint.includes('/auth/')) {
+        if (isAdminEndpoint) {
+          this.setAdminToken(null);
+          throw new ApiError('Admin authorization required or session expired', 401, 'UNAUTHORIZED');
+        } else {
+          this.setToken(null);
+          throw new ApiError('Authentication required or session expired', 401, 'UNAUTHORIZED');
+        }
       }
-      throw new ApiError('Authentication required or session expired', 401, 'UNAUTHORIZED');
     }
 
     let payload: any;
@@ -285,9 +508,23 @@ class ApiClient {
     }
 
     if (!response.ok || (payload && payload.success === false)) {
-      const errMsg = payload?.error?.message || `Request failed with status ${response.status}`;
-      const errCode = payload?.error?.code || `HTTP_${response.status}`;
-      throw new ApiError(errMsg, response.status, errCode, payload?.error?.details);
+      let detailMsg: string | null = null;
+      if (typeof payload?.detail === 'string') {
+        detailMsg = payload.detail;
+      } else if (Array.isArray(payload?.detail)) {
+        detailMsg = payload.detail
+          .map((d: any) => (typeof d === 'string' ? d : d?.msg || d?.message || JSON.stringify(d)))
+          .join('; ');
+      }
+
+      const errMsg =
+        payload?.error?.message ||
+        detailMsg ||
+        (typeof payload?.error === 'string' ? payload.error : null) ||
+        payload?.message ||
+        `Request failed with status ${response.status}`;
+      const errCode = payload?.error?.code || payload?.code || `HTTP_${response.status}`;
+      throw new ApiError(errMsg, response.status, errCode, payload?.error?.details || payload?.details);
     }
 
     return (payload && 'data' in payload ? payload.data : payload) as T;
@@ -371,13 +608,13 @@ class ApiClient {
       });
     },
 
-    resendVerification: async (email: string) => {
+    resendVerification: async (email: string, password?: string) => {
       return this.request<{
         sent: boolean;
         message: string;
       }>('/auth/resend-verification', {
         method: 'POST',
-        body: JSON.stringify({ email }),
+        body: JSON.stringify(password ? { email, password } : { email }),
       });
     },
 
@@ -456,19 +693,43 @@ class ApiClient {
     },
 
     submitAssessment: async (submission: {
-      investor_horizon: string;
-      risk_tolerance: string;
-      liquidity_need: string;
+      questionnaire_version?: string;
+      horizon_category: string;
+      answers: Array<{
+        question_id: string;
+        option_id: string;
+        score?: number;
+      }>;
+      investor_horizon?: string;
+      risk_tolerance?: string;
+      liquidity_need?: string;
       financial_literacy?: string;
     }) => {
       return this.request<{
-        score: number;
+        composite_score: number;
         risk_band: string;
-        summary: string;
-        suggested_allocation: Record<string, number>;
+        willingness_score?: number;
+        capacity_score?: number;
+        horizon_factor?: number;
+        factors?: Array<{
+          name: string;
+          value?: string;
+          score?: number;
+          band?: string;
+          impact?: string;
+        }>;
+        explanation?: string;
+        citation?: string;
+        disclaimer?: string;
+        score?: number;
+        summary?: string;
+        suggested_allocation?: Record<string, number>;
       }>('/risk/assessments', {
         method: 'POST',
-        body: JSON.stringify(submission),
+        body: JSON.stringify({
+          questionnaire_version: submission.questionnaire_version || 'v1.0',
+          ...submission,
+        }),
       });
     },
 
@@ -507,7 +768,7 @@ class ApiClient {
         is_delayed: boolean;
         is_stale: boolean;
         data_status: string;
-      }>(`/market/quotes/${symbol}`);
+      }>(`/market/quotes/${encodeURIComponent(symbol)}`);
     },
 
     getIndices: async (options?: { category?: string; tier?: number }) => {
@@ -650,7 +911,7 @@ class ApiClient {
           currency?: string;
           observation_time?: string;
         }>;
-      }>(`/market/history/${symbol}${queryStr}`);
+      }>(`/market/history/${encodeURIComponent(symbol)}${queryStr}`);
     },
 
     getMode: async () => {
@@ -682,7 +943,7 @@ class ApiClient {
         period?: number;
         series: Array<any>;
         data_mode: string;
-      }>(`/market/indicators/${symbol}?${q.toString()}`);
+      }>(`/market/indicators/${encodeURIComponent(symbol)}?${q.toString()}`);
     },
 
     search: async (query: string) => {
@@ -908,7 +1169,7 @@ class ApiClient {
     },
 
     getSummary: async (yearMonth?: string) => {
-      const q = yearMonth ? `?year_month=${yearMonth}` : '';
+      const q = yearMonth ? `?year_month=${encodeURIComponent(yearMonth)}` : '';
       return this.request<{
         user_id: string;
         year_month: string;
@@ -998,7 +1259,7 @@ class ApiClient {
     },
 
     addContribution: async (goalId: string, amount: number) => {
-      return this.request<any>(`/goals/${goalId}/contributions`, {
+      return this.request<any>(`/goals/${encodeURIComponent(goalId)}/contributions`, {
         method: 'POST',
         body: JSON.stringify({ amount }),
       });
@@ -1027,7 +1288,7 @@ class ApiClient {
     },
 
     markRead: async (notifId: string) => {
-      return this.request<any>(`/alerts/notifications/${notifId}/read`, {
+      return this.request<any>(`/alerts/notifications/${encodeURIComponent(notifId)}/read`, {
         method: 'POST',
       });
     },
@@ -1074,7 +1335,7 @@ class ApiClient {
           legal_disclaimer?: string;
           created_at: string;
         }>;
-      }>(`/ai/conversations/${conversationId}/messages`);
+      }>(`/ai/conversations/${encodeURIComponent(conversationId)}/messages`);
     },
 
     sendMessage: async (conversationId: string, content: string) => {
@@ -1099,7 +1360,7 @@ class ApiClient {
           legal_disclaimer?: string;
           created_at: string;
         };
-      }>(`/ai/conversations/${conversationId}/messages`, {
+      }>(`/ai/conversations/${encodeURIComponent(conversationId)}/messages`, {
         method: 'POST',
         body: JSON.stringify({ content }),
       });
@@ -1120,7 +1381,7 @@ class ApiClient {
       return this.request<{
         success: boolean;
         deleted_id: string;
-      }>(`/ai/conversations/${conversationId}`, {
+      }>(`/ai/conversations/${encodeURIComponent(conversationId)}`, {
         method: 'DELETE',
       });
     },
@@ -1204,7 +1465,7 @@ class ApiClient {
       return this.request<{
         deleted_id: string;
         status: string;
-      }>(`/charts/layouts/${id}`, {
+      }>(`/charts/layouts/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
     },
@@ -1221,7 +1482,7 @@ class ApiClient {
           created_at: string;
         }>;
         total: number;
-      }>(`/charts/drawings/${symbol}`);
+      }>(`/charts/drawings/${encodeURIComponent(symbol)}`);
     },
 
     saveDrawing: async (payload: {
@@ -1247,7 +1508,7 @@ class ApiClient {
       return this.request<{
         deleted_id: string;
         status: string;
-      }>(`/charts/drawings/${id}`, {
+      }>(`/charts/drawings/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
     },
@@ -1257,7 +1518,7 @@ class ApiClient {
         symbol: string;
         deleted_count: number;
         status: string;
-      }>(`/charts/drawings/clear/${symbol}`, {
+      }>(`/charts/drawings/clear/${encodeURIComponent(symbol)}`, {
         method: 'DELETE',
       });
     },
@@ -1326,33 +1587,43 @@ class ApiClient {
 
   // --- AskFinEx AI Paper Investment Assistant ---
   public aiAssistant = {
-    chat: async (message: string, chartContext?: any) => {
+    chat: async (message: string, chartContext?: any, conversationId?: string) => {
       return this.request<{
+        message_id?: string;
+        conversation_id?: string;
         reply: string;
-        language: string;
+        language?: string;
+        language_detected?: string;
         proposal: {
-          proposal_id: string;
-          instruction_text: string;
+          proposal_id?: string;
+          instruction_text?: string;
           total_budget: number;
+          requested_budget?: number;
+          available_cash?: number;
           currency: string;
           allocations: Array<{
             symbol: string;
-            side: string;
+            side?: string;
             quantity: number;
-            reference_price: number;
-            estimated_subtotal: number;
+            estimated_price?: number;
+            estimated_total?: number;
+            reference_price?: number;
+            estimated_subtotal?: number;
             currency: string;
-            source: string;
+            source?: string;
           }>;
           estimated_allocation_total: number;
-          expires_at: string;
-          expires_in_minutes: number;
+          expires_at?: string;
+          expires_in_minutes?: number;
+          requires_approval?: boolean;
+          error?: string;
           status: string;
         } | null;
         execution_receipt: {
           proposal_id: string;
           status: string;
-          executed_orders: Array<{
+          receipts?: Array<any>;
+          executed_orders?: Array<{
             order_id: string;
             symbol: string;
             side: string;
@@ -1361,19 +1632,24 @@ class ApiClient {
             status: string;
             fee: number;
           }>;
-          remaining_virtual_cash: number;
-          currency: string;
+          cash_balance_after?: number;
+          remaining_virtual_cash?: number;
+          currency?: string;
         } | null;
         is_setup_incomplete?: boolean;
         disclaimer: string;
       }>('/ai/assistant/chat', {
         method: 'POST',
-        body: JSON.stringify({ message, chart_context: chartContext }),
+        body: JSON.stringify({
+          message,
+          chart_context: chartContext,
+          ...(conversationId ? { conversation_id: conversationId } : {}),
+        }),
       });
     },
 
     getProposals: async (status?: string) => {
-      const q = status ? `?status=${status}` : '';
+      const q = status ? `?status=${encodeURIComponent(status)}` : '';
       return this.request<{
         proposals: Array<any>;
         total: number;
@@ -1398,7 +1674,7 @@ class ApiClient {
         remaining_virtual_cash?: number;
         currency?: string;
         error?: string;
-      }>(`/ai/assistant/proposals/${proposalId}/execute`, {
+      }>(`/ai/assistant/proposals/${encodeURIComponent(proposalId)}/execute`, {
         method: 'POST',
       });
     },
@@ -1415,6 +1691,132 @@ class ApiClient {
         has_live_groq?: boolean;
         has_live_llm?: boolean;
       }>('/ai/assistant/status');
+    },
+  };
+
+  public admin = {
+    googleLogin: async (idToken: string) => {
+      const res = await this.request<{
+        access_token: string;
+        token_type: string;
+        expires_in: number;
+        user_id: string;
+        email: string;
+        name: string;
+      }>('/auth/admin-google', {
+        method: 'POST',
+        body: JSON.stringify({ id_token: idToken }),
+      });
+      this.setAdminToken(res.access_token);
+      return res;
+    },
+
+    getMe: async () => {
+      return this.request<AdminMeResponse>('/admin/me');
+    },
+
+    getOverview: async () => {
+      return this.request<AdminOverviewResponse>('/admin/overview');
+    },
+
+    getUsers: async (params?: {
+      page?: number;
+      limit?: number;
+      search?: string;
+      is_active?: boolean;
+      email_verified?: boolean;
+      onboarding_completed?: boolean;
+      date_from?: string;
+      date_to?: string;
+      sort_order?: 'desc' | 'asc';
+    }) => {
+      const q = new URLSearchParams();
+      if (params?.page) q.set('page', String(params.page));
+      if (params?.limit) q.set('limit', String(params.limit));
+      if (params?.search) q.set('search', params.search);
+      if (params?.is_active !== undefined) q.set('is_active', String(params.is_active));
+      if (params?.email_verified !== undefined) q.set('email_verified', String(params.email_verified));
+      if (params?.onboarding_completed !== undefined) q.set('onboarding_completed', String(params.onboarding_completed));
+      if (params?.date_from) q.set('date_from', params.date_from);
+      if (params?.date_to) q.set('date_to', params.date_to);
+      if (params?.sort_order) q.set('sort_order', params.sort_order);
+      const qs = q.toString() ? `?${q.toString()}` : '';
+      return this.request<AdminUsersResponse>(`/admin/users${qs}`);
+    },
+
+    getOrders: async (params?: {
+      page?: number;
+      limit?: number;
+      symbol?: string;
+      side?: string;
+      status?: string;
+      date_from?: string;
+      date_to?: string;
+      sort_order?: 'desc' | 'asc';
+      search?: string;
+    }) => {
+      const q = new URLSearchParams();
+      if (params?.page) q.set('page', String(params.page));
+      if (params?.limit) q.set('limit', String(params.limit));
+      if (params?.symbol) q.set('symbol', params.symbol);
+      if (params?.side) q.set('side', params.side);
+      if (params?.status) q.set('status', params.status);
+      if (params?.date_from) q.set('date_from', params.date_from);
+      if (params?.date_to) q.set('date_to', params.date_to);
+      if (params?.sort_order) q.set('sort_order', params.sort_order);
+      if (params?.search) q.set('search', params.search);
+      const qs = q.toString() ? `?${q.toString()}` : '';
+      return this.request<AdminOrdersResponse>(`/admin/orders${qs}`);
+    },
+
+    getSystemHealth: async () => {
+      return this.request<AdminSystemHealthResponse>('/admin/system-health');
+    },
+
+    getErrors: async (params?: {
+      page?: number;
+      limit?: number;
+      status_code?: number;
+      category?: string;
+      feature_area?: string;
+      date_from?: string;
+      date_to?: string;
+      sort_order?: 'desc' | 'asc';
+      search?: string;
+    }) => {
+      const q = new URLSearchParams();
+      if (params?.page) q.set('page', String(params.page));
+      if (params?.limit) q.set('limit', String(params.limit));
+      if (params?.status_code !== undefined) q.set('status_code', String(params.status_code));
+      if (params?.category) q.set('category', params.category);
+      if (params?.feature_area) q.set('feature_area', params.feature_area);
+      if (params?.date_from) q.set('date_from', params.date_from);
+      if (params?.date_to) q.set('date_to', params.date_to);
+      if (params?.sort_order) q.set('sort_order', params.sort_order);
+      if (params?.search) q.set('search', params.search);
+      const qs = q.toString() ? `?${q.toString()}` : '';
+      return this.request<AdminErrorsResponse>(`/admin/errors${qs}`);
+    },
+
+    getErrorsSummary: async () => {
+      return this.request<AdminErrorSummaryResponse>('/admin/errors/summary');
+    },
+
+    logout: async () => {
+      try {
+        const token = this.getAdminToken();
+        if (token) {
+          await this.request('/auth/revoke', {
+            method: 'POST',
+            body: JSON.stringify({ token }),
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      } catch {
+        // ignore logout errors
+      } finally {
+        this.setAdminToken(null);
+      }
     },
   };
 
