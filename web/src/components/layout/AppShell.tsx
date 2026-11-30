@@ -308,16 +308,16 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onNavigate, chil
             {/* Left: Workspace Identifier */}
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <div className="pulse-dot" style={{ backgroundColor: 'var(--color-action)', boxShadow: '0 0 6px var(--color-action)' }} />
-              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', letterSpacing: '-0.01em' }}>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)', letterSpacing: '-0.01em', whiteSpace: 'nowrap' }}>
                 {displayName}’s workspace
               </span>
             </div>
 
             {/* Center: Global Search Bar (with Ctrl K) */}
-            <div style={{ position: 'relative', width: '380px' }}>
+            <div style={{ position: 'relative', width: '410px', maxWidth: '100%' }}>
               <input
                 type="text"
-                placeholder="Search for an instrument, topic or command…"
+                placeholder="Search instruments, topics or commands…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => setIsSearchFocused(true)}

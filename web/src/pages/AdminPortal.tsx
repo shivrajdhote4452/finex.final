@@ -788,18 +788,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
           <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
               <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>PostgreSQL Database</div>
-              <span
-                style={{
-                  fontSize: '11px',
-                  padding: '2px 8px',
-                  borderRadius: 'var(--radius-xs)',
-                  backgroundColor: healthData.database.status === 'ready' ? 'rgba(5, 150, 105, 0.12)' : 'rgba(239, 68, 68, 0.12)',
-                  color: healthData.database.status === 'ready' ? 'var(--color-profit)' : 'var(--color-loss)',
-                  fontWeight: 600,
-                }}
-              >
-                {healthData.database.status === 'ready' ? 'CONNECTED' : 'DOWN'}
-              </span>
+              {(() => {
+                const dbHealthy = healthData.database.status === 'ready' || healthData.database.status === 'ok';
+                return (
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      padding: '2px 8px',
+                      borderRadius: 'var(--radius-xs)',
+                      backgroundColor: dbHealthy ? 'rgba(5, 150, 105, 0.12)' : 'rgba(239, 68, 68, 0.12)',
+                      color: dbHealthy ? 'var(--color-profit)' : 'var(--color-loss)',
+                      fontWeight: 600,
+                    }}
+                  >
+                    {dbHealthy ? 'CONNECTED' : 'DOWN'}
+                  </span>
+                );
+              })()}
             </div>
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
               <div>Status: <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>{healthData.database.status}</span></div>

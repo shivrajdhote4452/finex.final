@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, IChartApi, ISeriesApi } from 'lightweight-charts';
-import { apiClient } from '../../api/client';
+import { apiClient, getWebSocketBaseUrl } from '../../api/client';
 import { useTheme } from '../../context/ThemeContext';
 
 interface FinExLiveChartProps {
@@ -474,21 +474,8 @@ export const FinExLiveChart: React.FC<FinExLiveChartProps> = ({
     fetchHistory();
 
     // 3. Connect to WebSocket Tick Stream (Optional Live Stream)
-    let wsHost = window.location.host;
-    let wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const envApiUrl = (import.meta as any).env?.VITE_API_BASE_URL;
-    if (envApiUrl && envApiUrl.startsWith('http')) {
-      try {
-        const parsed = new URL(envApiUrl);
-        wsHost = parsed.host;
-        wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
-      } catch {
-        // fallback
-      }
-    } else if (window.location.port === '3000') {
-      wsHost = `${window.location.hostname}:8000`;
-    }
-    const wsUrl = `${wsProtocol}//${wsHost}/api/v1/market/ws/${cleanSymbol}`;
+    const wsBase = getWebSocketBaseUrl();
+    const wsUrl = `${wsBase}/market/ws/${cleanSymbol}`;
 
     try {
       const ws = new WebSocket(wsUrl);

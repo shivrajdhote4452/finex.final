@@ -1269,12 +1269,9 @@ input:focus, select:focus, textarea:focus {
 /* Sector Filter Horizontal Scroll */
 .sector-filter-scroll-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
   padding-bottom: 6px;
-  padding-right: 16px;
-  scrollbar-width: none;
   max-width: 100%;
 }
 
@@ -1314,14 +1311,14 @@ input:focus, select:focus, textarea:focus {
 /* Base Chart Workspace Classes */
 .chart-top-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 6px 14px;
   background-color: var(--bg-sidebar);
   border-bottom: 1px solid var(--border-subtle);
-  gap: 12px;
+  gap: 8px 12px;
   flex-shrink: 0;
-  overflow-x: auto;
   font-size: 12px;
 }
 
@@ -1329,10 +1326,12 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .chart-top-scroll-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }

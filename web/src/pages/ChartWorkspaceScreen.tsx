@@ -1819,7 +1819,7 @@ export const ChartWorkspaceScreen: React.FC<ChartWorkspaceProps> = () => {
                     {/* Calculations & Submit */}
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: '180px' }}>
                       <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                        Estimated Total: <strong style={{ color: 'var(--text-main)' }}>₹{orderEstTotal.toFixed(2)}</strong>
+                        Estimated Total: <strong style={{ color: 'var(--text-main)' }}>₹{orderEstTotal.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                       </div>
                       <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
                         Virtual Cash: <span style={{ color: 'var(--color-profit)', fontWeight: 600 }}>₹{virtualCash.toLocaleString('en-IN')}</span>

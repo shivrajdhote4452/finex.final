@@ -18,6 +18,19 @@ interface CleanFormattedTextProps {
 export const renderInlineText = (text: string): React.ReactNode => {
   if (!text) return null;
 
+  // Strip raw OpenAI/vector-store citation markers like 【1†L1-L4】
+  const withoutCitations = text.replace(/【[^】]*】/g, '');
+  // Convert HTML <br> / <br/> tags into newlines so they render as real line breaks
+  const brSegments = withoutCitations.split(/<br\s*\/?>/gi);
+  if (brSegments.length > 1) {
+    return brSegments.map((seg, idx) => (
+      <React.Fragment key={idx}>
+        {idx > 0 && <br />}
+        {renderInlineText(seg)}
+      </React.Fragment>
+    ));
+  }
+
   // Pattern matches:
   // 1. Markdown link: [label](url)
   // 2. Inline code: `code`
@@ -25,7 +38,7 @@ export const renderInlineText = (text: string): React.ReactNode => {
   // 4. Bold: **text** or __text__
   // 5. Italic: *text* or _text_
   const tokenRegex = /(\[[^\]]+\]\([^)]+\)|`[^`]+`|\*\*\*[^*]+\*\*\*|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_)/g;
-  const parts = text.split(tokenRegex);
+  const parts = withoutCitations.split(tokenRegex);
 
   return parts.map((part, i) => {
     if (!part) return null;

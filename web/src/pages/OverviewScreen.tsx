@@ -213,9 +213,9 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({ onNavigate }) =>
           <span style={{ color: 'var(--text-muted)' }}>Capital Deployment Split:</span>
           <span style={{ color: 'var(--text-main)' }}>Equities: <strong>{equityPct}%</strong> • Liquid Paper Cash: <strong>{cashPct}%</strong></span>
         </div>
-        <div style={{ display: 'flex', height: '8px', borderRadius: '4px', overflow: 'hidden' }}>
+        <div style={{ display: 'flex', height: '8px', borderRadius: '4px', overflow: 'hidden', backgroundColor: 'var(--bg-subtle)' }}>
           <div style={{ width: `${equityPct}%`, backgroundColor: 'var(--color-primary)' }} title={`Equities ${equityPct}%`} />
-          <div style={{ width: `${cashPct}%`, backgroundColor: 'var(--color-virtual)' }} title={`Cash ${cashPct}%`} />
+          <div style={{ width: `${cashPct}%`, backgroundColor: 'var(--color-accent-cyan)' }} title={`Cash ${cashPct}%`} />
         </div>
       </div>
 
@@ -229,7 +229,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({ onNavigate }) =>
             </h3>
           </div>
           <button onClick={() => onNavigate('markets')} className="btn btn-secondary" style={{ padding: '5px 12px', fontSize: '11px', flexShrink: 0 }}>
-            Explore All 8 Equities →
+            Explore All Equities →
           </button>
         </div>
 
@@ -320,7 +320,7 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({ onNavigate }) =>
                   </button>
                 </div>
               </div>
-              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginTop: '2px' }}>Historical simulated valuation (May – Oct 2026)</span>
+              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block', marginTop: '2px' }}>Historical simulated valuation (Last 6 Months)</span>
             </div>
 
             {hoveredPoint ? (
@@ -422,12 +422,41 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({ onNavigate }) =>
             <span style={{ fontSize: '11px', color: 'var(--text-faint)' }}>Grounded in Holdings</span>
           </div>
 
-          <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', wordBreak: 'break-word', lineHeight: 1.3 }}>
-            High IT Concentration
-          </h3>
-          <p style={{ fontSize: '13px', lineHeight: 1.6, color: 'var(--text-muted)', marginBottom: '18px', wordBreak: 'break-word', whiteSpace: 'normal', overflowWrap: 'break-word' }}>
-            TCS and Infosys represent <strong>50.8%</strong> of your invested equity holdings. While both are market leaders, FinEx educational heuristics suggest avoiding heavy sector concentration (e.g. keeping single-sector exposure under 25–30% as an illustrative rule of thumb) to help reduce unsystematic risk. Note: Diversification reduces some risks, but does not guarantee protection against market-wide losses.
-          </p>
+          {(() => {
+            if (!holdings || holdings.length === 0 || totalHoldingsValue <= 0) {
+              return (
+                <>
+                  <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', wordBreak: 'break-word', lineHeight: 1.3 }}>
+                    Portfolio Diversification Ready
+                  </h3>
+                  <p style={{ fontSize: '13px', lineHeight: 1.6, color: 'var(--text-muted)', marginBottom: '18px', wordBreak: 'break-word', whiteSpace: 'normal', overflowWrap: 'break-word' }}>
+                    You currently have no active equity holdings. As you build virtual positions, FinEx will track single-stock and sector concentration using educational heuristics (such as keeping single-stock exposure near 10–15% and single-sector exposure under 25–30%).
+                  </p>
+                </>
+              );
+            }
+            const sorted = [...holdings]
+              .map((h) => ({
+                symbol: h.symbol,
+                pct: ((Number(h.shares) || 0) * (Number(h.currentPrice) || 0) / totalHoldingsValue) * 100,
+              }))
+              .sort((a, b) => b.pct - a.pct);
+            const topOne = sorted[0];
+            const topTwo = sorted.slice(0, 2);
+            const topTwoPct = topTwo.reduce((s, x) => s + x.pct, 0);
+            const namesLabel = topTwo.map((x) => x.symbol).join(' and ');
+            const isConcentrated = topOne.pct > 25 || topTwoPct > 50;
+            return (
+              <>
+                <h3 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--text-main)', marginBottom: '8px', wordBreak: 'break-word', lineHeight: 1.3 }}>
+                  {isConcentrated ? `Top Holding Concentration (${topOne.symbol})` : 'Balanced Equity Allocation'}
+                </h3>
+                <p style={{ fontSize: '13px', lineHeight: 1.6, color: 'var(--text-muted)', marginBottom: '18px', wordBreak: 'break-word', whiteSpace: 'normal', overflowWrap: 'break-word' }}>
+                  {namesLabel} represent <strong>{topTwoPct.toFixed(1)}%</strong> of your invested equity holdings ({topOne.symbol}: <strong>{topOne.pct.toFixed(1)}%</strong>). FinEx educational heuristics suggest avoiding heavy single-stock or sector concentration (e.g. keeping single-sector exposure under 25–30% as an illustrative rule of thumb) to help reduce unsystematic risk. Note: Diversification reduces some risks, but does not guarantee protection against market-wide losses.
+                </p>
+              </>
+            );
+          })()}
 
           <div
             style={{

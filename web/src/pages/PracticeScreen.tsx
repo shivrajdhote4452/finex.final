@@ -123,6 +123,8 @@ export const PracticeScreen: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '12px',
           padding: '12px 24px',
           border: '1px solid var(--color-virtual-border)',
           background: 'linear-gradient(90deg, rgba(245, 158, 11, 0.12) 0%, rgba(245, 158, 11, 0.04) 100%)',
@@ -143,7 +145,7 @@ export const PracticeScreen: React.FC = () => {
       </div>
 
       {/* Main Trading Floor Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '400px 320px 1fr', gap: '24px', alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '20px', alignItems: 'start', width: '100%', minWidth: 0 }}>
         {/* Column 1: Pro Order Ticket */}
         <div className="glass-card" style={{ padding: '24px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
@@ -252,7 +254,7 @@ export const PracticeScreen: React.FC = () => {
                     color: orderType === t ? 'var(--color-action)' : 'var(--text-muted)',
                   }}
                 >
-                  {t}
+                  {t.replace('_', ' ')}
                 </button>
               ))}
             </div>
@@ -410,7 +412,7 @@ export const PracticeScreen: React.FC = () => {
               <h3 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>Order Book (L2 Depth)</h3>
               <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{selectedSymbol} simulated queue</span>
             </div>
-            <span className="badge badge-cyan" style={{ fontSize: '10px' }}>5 Bids / 5 Asks</span>
+            <span className="badge badge-cyan" style={{ fontSize: '10px', whiteSpace: 'nowrap' }}>5 Bids / 5 Asks</span>
           </div>
 
           {/* Asks (Sells in crimson) */}
@@ -444,7 +446,7 @@ export const PracticeScreen: React.FC = () => {
                   }}
                 />
                 <span className="tabular-nums" style={{ color: 'var(--color-loss)', fontWeight: 600 }}>
-                  ₹{ask.price.toFixed(1)}
+                  ₹{ask.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
                 <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   {ask.qty}
@@ -500,7 +502,7 @@ export const PracticeScreen: React.FC = () => {
                   }}
                 />
                 <span className="tabular-nums" style={{ color: 'var(--color-profit)', fontWeight: 600 }}>
-                  ₹{bid.price.toFixed(1)}
+                  ₹{bid.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
                 <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   {bid.qty}
@@ -548,16 +550,16 @@ export const PracticeScreen: React.FC = () => {
                         <td style={{ padding: '10px' }} className="tabular-nums">₹{h.avgPrice.toLocaleString('en-IN')}</td>
                         <td style={{ padding: '10px' }} className="tabular-nums">₹{h.currentPrice.toLocaleString('en-IN')}</td>
                         <td style={{ padding: '10px' }}>
-                          <span className={isPos ? 'badge badge-profit' : 'badge badge-loss'} style={{ fontSize: '10px' }}>
-                            {isPos ? '+' : ''}₹{pnl.toLocaleString('en-IN')}
+                          <span className={isPos ? 'badge badge-profit' : 'badge badge-loss'} style={{ fontSize: '10px', whiteSpace: 'nowrap' }}>
+                            {isPos ? '+' : ''}₹{pnl.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                           </span>
                         </td>
                         <td style={{ padding: '10px', textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', gap: '4px' }}>
+                          <div style={{ display: 'inline-flex', gap: '4px', whiteSpace: 'nowrap' }}>
                             <button
                               onClick={() => handleAddShares(h.symbol, 5)}
                               className="btn btn-secondary"
-                              style={{ padding: '3px 8px', fontSize: '10px' }}
+                              style={{ padding: '3px 8px', fontSize: '10px', whiteSpace: 'nowrap' }}
                               title="Buy 5 more shares at market price"
                             >
                               +5
@@ -565,7 +567,7 @@ export const PracticeScreen: React.FC = () => {
                             <button
                               onClick={() => handleSquareOff(h.symbol, h.shares)}
                               className="btn btn-secondary"
-                              style={{ padding: '3px 8px', fontSize: '10px', color: 'var(--color-loss)', borderColor: 'var(--color-loss-border)' }}
+                              style={{ padding: '3px 8px', fontSize: '10px', whiteSpace: 'nowrap', color: 'var(--color-loss)', borderColor: 'var(--color-loss-border)' }}
                               title="Square off position completely"
                             >
                               Exit All

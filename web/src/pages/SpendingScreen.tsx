@@ -219,7 +219,7 @@ export const SpendingScreen: React.FC = () => {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '20px' }}>
         <div className="glass-card" style={{ padding: '24px' }}>
           <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
-            October Total Outflow
+            {new Date().toLocaleString('en-IN', { month: 'long' })} Total Outflow
           </span>
           <div className="tabular-nums" style={{ fontSize: '32px', fontWeight: 700, color: 'var(--text-main)', marginTop: '8px' }}>
             ₹{totalSpent.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
@@ -231,10 +231,35 @@ export const SpendingScreen: React.FC = () => {
           <span style={{ fontSize: '11px', textTransform: 'uppercase', color: 'var(--text-muted)', fontWeight: 600 }}>
             Top Category
           </span>
-          <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--color-primary)', marginTop: '12px' }}>
-            Bills & Utilities
-          </div>
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>₹3,500.00 (37.6% of spend)</span>
+          {(() => {
+            if (spendingItems.length === 0 || totalSpent <= 0) {
+              return (
+                <>
+                  <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--text-muted)', marginTop: '12px' }}>
+                    —
+                  </div>
+                  <span style={{ fontSize: '12px', color: 'var(--text-faint)' }}>No logged expenses yet</span>
+                </>
+              );
+            }
+            const byCat: Record<string, number> = {};
+            for (const item of spendingItems) {
+              const cat = item.category || 'Other';
+              byCat[cat] = (byCat[cat] || 0) + (Number(item.amount) || 0);
+            }
+            const [topCat, topAmt] = Object.entries(byCat).sort((a, b) => b[1] - a[1])[0];
+            const pct = ((topAmt / totalSpent) * 100).toFixed(1);
+            return (
+              <>
+                <div style={{ fontSize: '24px', fontWeight: 700, color: 'var(--color-primary)', marginTop: '12px' }}>
+                  {topCat}
+                </div>
+                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  ₹{topAmt.toLocaleString('en-IN', { minimumFractionDigits: 2 })} ({pct}% of spend)
+                </span>
+              </>
+            );
+          })()}
         </div>
 
         <div className="glass-card" style={{ padding: '24px' }}>

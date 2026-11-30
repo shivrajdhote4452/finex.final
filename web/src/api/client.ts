@@ -5,7 +5,7 @@
  * Conforms to the FinEx OpenAPI contract and response envelope specification.
  */
 
-const getApiBaseUrl = (): string => {
+export const getApiBaseUrl = (): string => {
   const envUrl = (
     (import.meta as any).env?.VITE_API_BASE_URL ||
     (import.meta as any).env?.VITE_API_URL ||
@@ -27,6 +27,35 @@ const getApiBaseUrl = (): string => {
   return `${envUrl}/api/v1`;
 };
 const API_BASE_URL = getApiBaseUrl();
+
+export const getWebSocketBaseUrl = (): string => {
+  const envUrl = (
+    (import.meta as any).env?.VITE_API_BASE_URL ||
+    (import.meta as any).env?.VITE_API_URL ||
+    ''
+  ).trim().replace(/\/+$/, '');
+
+  if (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')) {
+    if (envUrl && (envUrl.includes('localhost') || envUrl.includes('127.0.0.1'))) {
+      try {
+        const parsed = new URL(envUrl);
+        return `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}/api/v1`;
+      } catch {}
+    }
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const host = window.location.port === '3000' ? `${window.location.hostname}:8000` : window.location.host;
+    return `${proto}//${host}/api/v1`;
+  }
+
+  if (envUrl && envUrl.startsWith('http')) {
+    try {
+      const parsed = new URL(envUrl);
+      return `${parsed.protocol === 'https:' ? 'wss:' : 'ws:'}//${parsed.host}/api/v1`;
+    } catch {}
+  }
+
+  return 'wss://finex-final.onrender.com/api/v1';
+};
 
 export interface ApiResponseEnvelope<T> {
   success: boolean;

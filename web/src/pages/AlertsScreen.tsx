@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useFinancial } from '../context/FinancialContext';
 
 export const AlertsScreen: React.FC = () => {
-  const { notifications, markAllNotificationsRead, addNotification } = useFinancial();
+  const { notifications, markAllNotificationsRead, addNotification, marketQuotes, totalHoldingsValue } = useFinancial();
 
   const [instrument, setInstrument] = useState('RELIANCE');
   const [threshold, setThreshold] = useState('2600.00');
@@ -104,10 +104,14 @@ export const AlertsScreen: React.FC = () => {
                   fontSize: '13px',
                 }}
               >
-                <option value="RELIANCE">RELIANCE (Reliance Industries)</option>
-                <option value="TCS">TCS (Tata Consultancy Services)</option>
-                <option value="INFY">INFY (Infosys)</option>
-                <option value="HDFCBANK">HDFCBANK (HDFC Bank)</option>
+                {(Object.keys(marketQuotes).length > 0
+                  ? Object.keys(marketQuotes).sort()
+                  : ['RELIANCE', 'TCS', 'INFY', 'HDFCBANK']
+                ).map((sym) => (
+                  <option key={sym} value={sym}>
+                    {sym}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -169,22 +173,37 @@ export const AlertsScreen: React.FC = () => {
             </p>
 
             <div style={{ padding: '14px', backgroundColor: 'var(--bg-subtle)', borderRadius: '4px', border: '1px solid var(--border-subtle)', marginBottom: '14px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Target Sector:</span>
-                <strong style={{ fontSize: '12px', color: 'var(--text-main)' }}>Information Technology</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Baseline Value:</span>
-                <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>₹1,00,000.00</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Estimated Drawdown (-15%):</span>
-                <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--color-loss)', fontWeight: 700 }}>-₹5,250.00</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Post-Shock Equity:</span>
-                <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--color-primary)', fontWeight: 700 }}>₹94,750.00</span>
-              </div>
+              {(() => {
+                const baseline = totalHoldingsValue > 0 ? totalHoldingsValue : 0;
+                const drawdown = baseline * 0.15;
+                const postShock = baseline - drawdown;
+                return (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Target Scope:</span>
+                      <strong style={{ fontSize: '12px', color: 'var(--text-main)' }}>Invested Equity Portfolio</strong>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Baseline Value:</span>
+                      <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--text-main)' }}>
+                        ₹{baseline.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Estimated Drawdown (-15%):</span>
+                      <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--color-loss)', fontWeight: 700 }}>
+                        -₹{drawdown.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Post-Shock Equity:</span>
+                      <span style={{ fontSize: '12px', fontFamily: 'var(--font-mono)', color: 'var(--color-primary)', fontWeight: 700 }}>
+                        ₹{postShock.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
 
             <p style={{ fontSize: '10px', color: 'var(--text-faint)', fontStyle: 'italic', lineHeight: 1.4 }}>
