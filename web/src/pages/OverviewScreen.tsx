@@ -40,6 +40,17 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({ onNavigate }) =>
   const pnlPct = ((unrealizedPnL / (totalHoldingsValue - unrealizedPnL || 1)) * 100).toFixed(2);
   const isProfit = unrealizedPnL >= 0;
 
+  const dayPnL = holdings.reduce((sum, h) => {
+    const livePrice = Number(marketQuotes[h.symbol]?.price ?? h.currentPrice) || 0;
+    const curVal = (Number(h.shares) || 0) * livePrice;
+    const dayPct = Number(marketQuotes[h.symbol]?.changePct ?? h.dayChangePct) || 0;
+    const prevVal = curVal / (1 + dayPct / 100);
+    return sum + (curVal - prevVal);
+  }, 0);
+  const prevPortfolioValue = totalPortfolioValue - dayPnL;
+  const dayPnLPct = prevPortfolioValue > 0 ? (dayPnL / prevPortfolioValue) * 100 : 0;
+  const isDayProfit = dayPnL >= 0;
+
   const chartData = [
     { month: 'May', value: 118500, o: 117000, h: 119200, l: 116500, c: 118500 },
     { month: 'Jun', value: 120400, o: 118500, h: 121000, l: 118000, c: 120400 },
@@ -138,11 +149,14 @@ export const OverviewScreen: React.FC<OverviewScreenProps> = ({ onNavigate }) =>
           <div className="tabular-nums" style={{ fontSize: '38px', fontWeight: 700, color: 'var(--text-main)', lineHeight: 1.1 }}>
             ₹{totalPortfolioValue.toLocaleString('en-IN')}
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px', flexWrap: 'wrap' }}>
+            <span className={isDayProfit ? 'badge badge-profit' : 'badge badge-loss'}>
+              {isDayProfit ? '▲ +' : '▼ '}₹{Math.abs(dayPnL).toLocaleString('en-IN', { maximumFractionDigits: 2 })} ({isDayProfit ? '+' : ''}{dayPnLPct.toFixed(2)}% today)
+            </span>
             <span className={isProfit ? 'badge badge-profit' : 'badge badge-loss'}>
               {isProfit ? '+' : ''}₹{Math.abs(unrealizedPnL).toLocaleString('en-IN')} ({pnlPct}%)
             </span>
-            <span style={{ fontSize: '12px', color: 'var(--text-faint)' }}>Unrealized Gain</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-faint)' }}>Overall Gain</span>
           </div>
         </div>
 
