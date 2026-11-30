@@ -11,9 +11,9 @@ from typing import Any, Dict, Optional
 
 from backend.app.core.envelope import create_response_envelope
 from backend.app.database import get_db
-from backend.app.domain.gemini_assistant import (
+from backend.app.domain.ai_assistant import (
     SIMULATION_DISCLAIMER,
-    gemini_assistant,
+    ai_assistant,
 )
 from backend.app.models.paper_trading import PaperProposal
 from backend.app.routers.auth import extract_authenticated_user_id, get_current_user_id
@@ -38,17 +38,16 @@ class AssistantChatRequest(BaseModel):
 async def get_assistant_status(request: Request):
     """Check AI assistant configuration state without leaking API keys."""
     cid = getattr(request.state, "correlation_id", None)
-    is_cfg = gemini_assistant.is_configured()
-    if is_cfg and not gemini_assistant.is_verified_working():
-        await gemini_assistant.verify_live_connection()
-    is_verified = gemini_assistant.is_verified_working()
+    is_cfg = ai_assistant.is_configured()
+    if is_cfg and not ai_assistant.is_verified_working():
+        await ai_assistant.verify_live_connection()
+    is_verified = ai_assistant.is_verified_working()
 
-    info = gemini_assistant.get_provider_info()
+    info = ai_assistant.get_provider_info()
 
     return create_response_envelope(
         data={
             "is_configured": is_cfg,
-            "has_live_gemini": False,
             "has_live_groq": is_verified,
             "has_live_llm": is_verified,
             "is_verified_working": is_verified,
@@ -81,7 +80,7 @@ async def chat_with_assistant(
     user_id = extract_authenticated_user_id(current_user)
 
     chart_ctx = payload.active_chart_context or payload.chart_context
-    result = await gemini_assistant.process_user_turn(
+    result = await ai_assistant.process_user_turn(
         user_id=user_id,
         user_message=payload.message,
         conversation_id=payload.conversation_id,
@@ -146,5 +145,5 @@ async def execute_proposal(
     cid = getattr(request.state, "correlation_id", None)
     user_id = extract_authenticated_user_id(current_user)
 
-    result = await gemini_assistant.tool_execute_paper_proposal(user_id, proposal_id, db=db)
+    result = await ai_assistant.tool_execute_paper_proposal(user_id, proposal_id, db=db)
     return create_response_envelope(data=result, correlation_id=cid)

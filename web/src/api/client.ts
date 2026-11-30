@@ -1389,7 +1389,6 @@ class ApiClient {
     getAssistantStatus: async () => {
       return this.request<{
         is_configured: boolean;
-        has_live_gemini?: boolean;
         has_live_groq?: boolean;
         has_live_llm: boolean;
         is_verified_working: boolean;
@@ -1683,7 +1682,6 @@ class ApiClient {
       return this.request<{
         ai_configured?: boolean;
         groq_configured?: boolean;
-        gemini_configured?: boolean;
         model: string;
         market_mode: string;
         disclaimer: string;
@@ -1819,9 +1817,6 @@ class ApiClient {
       }
     },
   };
-
-  // Backward-compatible alias
-  public geminiAssistant = this.aiAssistant;
 }
 
 export const apiClient = new ApiClient();

@@ -1,4 +1,4 @@
-"""Comprehensive Acceptance Tests for Gemini AI Paper Assistant, Technical Indicators, and Charts.
+"""Comprehensive Acceptance Tests for AskFinEx AI Paper Assistant, Technical Indicators, and Charts.
 
 Covers:
 - Unconfigured Groq AI key graceful degradation
@@ -13,7 +13,7 @@ Covers:
 
 import pytest
 from backend.app.adapters.alpaca_paper_adapter import AlpacaPaperAdapter
-from backend.app.domain.gemini_assistant import GeminiInvestmentAssistant
+from backend.app.domain.ai_assistant import AiInvestmentAssistant
 from backend.app.domain.technical_indicators import (
     calculate_bollinger_bands,
     calculate_ema,
@@ -60,7 +60,7 @@ def test_ai_assistant_unconfigured_status(client):
 
 
 def test_multilingual_language_detection():
-    assistant = GeminiInvestmentAssistant()
+    assistant = AiInvestmentAssistant()
     assert assistant.detect_language("Which stocks should I consider for my paper portfolio?") == "en"
     assert assistant.detect_language("रिलायंस इंडस्ट्रीज का शेयर कैसा है?") == "hi"
     assert assistant.detect_language("Mera portfolio dikhao aur batao kaunse stocks lene chahiye") == "hi-Latn"
@@ -149,7 +149,7 @@ def test_bounded_paper_investment_proposal_and_execution(client, auth_headers):
         # Test direct proposal creation and execution via assistant domain engine
         import asyncio
 
-        assistant = GeminiInvestmentAssistant()
+        assistant = AiInvestmentAssistant()
 
         async def run_proposal_flow():
             prop = await assistant.tool_create_paper_proposal(
@@ -258,7 +258,7 @@ async def test_hinglish_buy_intent_preview_confirmation_and_portfolio_summary_is
 
     from backend.app.adapters.market_data_provider import Quote, RealMarketDataProvider
     from backend.app.database import AsyncSessionLocal
-    from backend.app.domain.gemini_assistant import gemini_assistant
+    from backend.app.domain.ai_assistant import ai_assistant
     from backend.app.domain.paper_trading_service import OrderSubmitRequest, PaperTradingEngine
     from backend.app.models.core import User
     from backend.app.models.paper_trading import (
@@ -357,8 +357,8 @@ async def test_hinglish_buy_intent_preview_confirmation_and_portfolio_summary_is
 
     try:
         with (
-            patch.object(gemini_assistant, "_provider", provider),
-            patch.object(gemini_assistant, "_engine", isolated_engine),
+            patch.object(ai_assistant, "_provider", provider),
+            patch.object(ai_assistant, "_engine", isolated_engine),
         ):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
                 # 1. Exact Hinglish buy sentence with trailing '?' and 'portfolio'
@@ -521,7 +521,7 @@ async def test_multilingual_buy_clarifications_research_and_unavailable_data():
                 data_status="fresh",
             ),
         )
-    assistant = GeminiInvestmentAssistant(engine=PaperTradingEngine(market_provider=provider), provider=provider)
+    assistant = AiInvestmentAssistant(engine=PaperTradingEngine(market_provider=provider), provider=provider)
     uid = f"usr-multi-lang-{uuid.uuid4().hex[:6]}"
     conv_id = f"conv-multi-{uuid.uuid4().hex[:6]}"
 
@@ -599,7 +599,7 @@ async def test_multilingual_buy_clarifications_research_and_unavailable_data():
 
             # 5. Missing market quote fails closed instead of fabricating a ₹2,500 preview
             no_quote_provider = RealMarketDataProvider(force_cache=True, allow_fixture_fallback=False)
-            no_quote_assistant = GeminiInvestmentAssistant(
+            no_quote_assistant = AiInvestmentAssistant(
                 engine=PaperTradingEngine(market_provider=no_quote_provider), provider=no_quote_provider
             )
             r_no_q = await no_quote_assistant.process_user_turn(
@@ -628,7 +628,7 @@ async def test_order_confirmation_safety_exhaustively():
 
     from backend.app.adapters.market_data_provider import Quote, RealMarketDataProvider
     from backend.app.database import AsyncSessionLocal
-    from backend.app.domain.gemini_assistant import gemini_assistant
+    from backend.app.domain.ai_assistant import ai_assistant
     from backend.app.domain.paper_trading_service import PaperTradingEngine
     from backend.app.models.core import User
     from backend.app.models.paper_trading import (
@@ -665,7 +665,7 @@ async def test_order_confirmation_safety_exhaustively():
                 data_status="fresh",
             ),
         )
-    assistant = GeminiInvestmentAssistant(engine=PaperTradingEngine(market_provider=provider), provider=provider)
+    assistant = AiInvestmentAssistant(engine=PaperTradingEngine(market_provider=provider), provider=provider)
     uid_a = f"usr-conf-a-{uuid.uuid4().hex[:6]}"
     uid_b = f"usr-conf-b-{uuid.uuid4().hex[:6]}"
     tok_a = create_access_token(uid_a, f"{uid_a}@example.com", "Confirm Safety A")
@@ -883,8 +883,8 @@ async def test_order_confirmation_safety_exhaustively():
             p3_id = p3["proposal_id"]
 
         with (
-            patch.object(gemini_assistant, "_provider", provider),
-            patch.object(gemini_assistant, "_engine", assistant.engine),
+            patch.object(ai_assistant, "_provider", provider),
+            patch.object(ai_assistant, "_engine", assistant.engine),
         ):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
                 http_res = await asyncio.gather(
@@ -941,7 +941,7 @@ async def test_live_quote_beats_fixture_and_updates_portfolio_valuation_across_m
     from backend.app.adapters.market_data_provider import Quote, RealMarketDataProvider
     from backend.app.config import Environment, Settings, get_settings
     from backend.app.database import AsyncSessionLocal
-    from backend.app.domain.gemini_assistant import GeminiInvestmentAssistant
+    from backend.app.domain.ai_assistant import AiInvestmentAssistant
     from backend.app.domain.paper_trading_service import PaperTradingEngine
     from backend.app.models.core import User
     from backend.app.models.paper_trading import (
@@ -1031,21 +1031,21 @@ async def test_live_quote_beats_fixture_and_updates_portfolio_valuation_across_m
         get_settings.cache_clear()
 
         dev_engine = PaperTradingEngine()
-        dev_assistant = GeminiInvestmentAssistant()
+        dev_assistant = AiInvestmentAssistant()
         assert dev_engine.market_provider.force_cache is False
         assert dev_engine.market_provider is dev_engine.market_provider
         assert dev_assistant.provider.force_cache is False
         assert dev_assistant.provider is dev_assistant.provider
         assert dev_assistant.engine.market_provider is dev_assistant.provider
 
-        from backend.app.routers import gemini_assistant as assistant_router_mod
+        from backend.app.routers import ai_assistant as assistant_router_mod
 
         app = create_app()
         with (
             patch.object(RealMarketDataProvider, "_fetch_external_quote", new=fake_external_quote),
             patch.object(RealMarketDataProvider, "_fetch_db_quote", new=fake_db_quote),
             patch.object(paper_trading_router, "engine", dev_engine),
-            patch.object(assistant_router_mod, "gemini_assistant", dev_assistant),
+            patch.object(assistant_router_mod, "ai_assistant", dev_assistant),
         ):
             async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
                 # Hinglish buy preview & confirmation at live ₹1,396.20
@@ -1168,7 +1168,7 @@ async def test_sell_proposal_preview_confirmation_holdings_and_slippage_guards()
 
     from backend.app.adapters.market_data_provider import Quote, RealMarketDataProvider
     from backend.app.database import AsyncSessionLocal
-    from backend.app.domain.gemini_assistant import GeminiInvestmentAssistant
+    from backend.app.domain.ai_assistant import AiInvestmentAssistant
     from backend.app.domain.paper_trading_service import OrderSubmitRequest, PaperTradingEngine
     from backend.app.models.core import User
     from backend.app.models.paper_trading import (
@@ -1179,7 +1179,7 @@ async def test_sell_proposal_preview_confirmation_holdings_and_slippage_guards()
         PaperProposal,
         PaperTrade,
     )
-    from backend.app.routers import gemini_assistant as assistant_router_mod
+    from backend.app.routers import ai_assistant as assistant_router_mod
     from backend.app.routers.auth import create_access_token
     from backend.app.services.password_service import hash_password
     from httpx import ASGITransport, AsyncClient
@@ -1214,7 +1214,7 @@ async def test_sell_proposal_preview_confirmation_holdings_and_slippage_guards()
 
     _set_price("RELIANCE", Decimal("1350.00"))
     isolated_engine = PaperTradingEngine(market_provider=provider)
-    assistant = GeminiInvestmentAssistant(engine=isolated_engine, provider=provider)
+    assistant = AiInvestmentAssistant(engine=isolated_engine, provider=provider)
     app = create_app()
 
     async with AsyncSessionLocal() as session:
@@ -1233,7 +1233,7 @@ async def test_sell_proposal_preview_confirmation_holdings_and_slippage_guards()
 
     try:
         with (
-            patch.object(assistant_router_mod, "gemini_assistant", assistant),
+            patch.object(assistant_router_mod, "ai_assistant", assistant),
             patch.object(assistant, "_provider", provider),
             patch.object(assistant, "_engine", isolated_engine),
         ):

@@ -29,7 +29,7 @@ from decimal import Decimal
 import pytest
 from backend.app.adapters.market_data_provider import Quote, RealMarketDataProvider
 from backend.app.database import AsyncSessionLocal
-from backend.app.domain.gemini_assistant import GeminiInvestmentAssistant
+from backend.app.domain.ai_assistant import AiInvestmentAssistant
 from backend.app.domain.paper_trading_service import PaperTradingEngine
 from backend.app.models.paper_trading import PaperOrder, PaperProposal
 from backend.app.services.market_hub import MarketHub
@@ -41,7 +41,7 @@ def anyio_backend():
     return "asyncio"
 
 
-def make_isolated_assistant() -> GeminiInvestmentAssistant:
+def make_isolated_assistant() -> AiInvestmentAssistant:
     """Create test-isolated assistant with controlled test fixture observations."""
     provider = RealMarketDataProvider(force_cache=True, allow_fixture_fallback=True)
     now = datetime.now(timezone.utc)
@@ -70,7 +70,7 @@ def make_isolated_assistant() -> GeminiInvestmentAssistant:
             ),
         )
     engine = PaperTradingEngine(market_provider=provider)
-    return GeminiInvestmentAssistant(engine=engine, provider=provider)
+    return AiInvestmentAssistant(engine=engine, provider=provider)
 
 
 @pytest.mark.asyncio
@@ -676,7 +676,7 @@ async def test_historical_operations_exclude_future_observations():
 @pytest.mark.asyncio
 async def test_groq_api_call_has_no_key_in_url():
     """Verify call_groq_api never appends API key in request URLs (uses Bearer headers)."""
-    assistant = GeminiInvestmentAssistant()
+    assistant = AiInvestmentAssistant()
     source = inspect.getsource(assistant.call_groq_api)
     assert "?key=" not in source, "Found ?key= query param in call_groq_api URL!"
     assert "Authorization" in source and "Bearer" in source

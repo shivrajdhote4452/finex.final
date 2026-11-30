@@ -362,7 +362,7 @@ def resolve_feature_area(path: str) -> str:
         return "Paper Trading"
     elif "/portfolio" in clean_path:
         return "Portfolio"
-    elif "/ai" in clean_path or "/gemini" in clean_path or "/chat" in clean_path:
+    elif "/ai" in clean_path or "/chat" in clean_path:
         return "AI Assistant"
     elif "/risk" in clean_path:
         return "Risk Assessment"

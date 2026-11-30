@@ -311,7 +311,7 @@ async def test_groq_synthesis_receives_anti_hallucination_diversification_instru
     """Verify system prompt passed to Groq contains explicit directives against inventing SEBI retail caps."""
     from unittest.mock import patch
 
-    from backend.app.domain.gemini_assistant import gemini_assistant
+    from backend.app.domain.ai_assistant import ai_assistant
 
     retriever = RegulatoryDocumentRetriever(chunks=ingest_corpus_documents())
     orchestrator = AIOrchestrator(retriever=retriever)
@@ -329,8 +329,8 @@ async def test_groq_synthesis_receives_anti_hallucination_diversification_instru
         )
 
     with (
-        patch.object(gemini_assistant, "is_llm_ready", return_value=True),
-        patch.object(gemini_assistant, "call_llm_api", side_effect=mock_call_llm),
+        patch.object(ai_assistant, "is_llm_ready", return_value=True),
+        patch.object(ai_assistant, "call_llm_api", side_effect=mock_call_llm),
     ):
         resp = await orchestrator.answer_query("Explain SEBI rules on 10% stock diversification")
 
@@ -491,8 +491,8 @@ async def test_source_to_claim_mapping_and_stray_reference_cleanup():
     """
     from unittest.mock import patch
 
+    from backend.app.domain.ai_assistant import ai_assistant
     from backend.app.domain.ai_orchestration import clean_orchestrated_response_text
-    from backend.app.domain.gemini_assistant import gemini_assistant
 
     # 1. Test clean_orchestrated_response_text on stray numbering and duplicate labels
     dirty_text_1 = (
@@ -557,8 +557,8 @@ async def test_source_to_claim_mapping_and_stray_reference_cleanup():
         return "Heuristics suggest 10-15% single-stock exposure. No official SEBI circular was retrieved to verify statutory limits."
 
     with (
-        patch.object(gemini_assistant, "is_llm_ready", return_value=True),
-        patch.object(gemini_assistant, "call_llm_api", side_effect=mock_call),
+        patch.object(ai_assistant, "is_llm_ready", return_value=True),
+        patch.object(ai_assistant, "call_llm_api", side_effect=mock_call),
     ):
         resp_no_mf = await orchestrator_no_mf.answer_query("What are the mutual fund single-stock concentration rules?")
         assert captured_prompt is not None
@@ -567,7 +567,7 @@ async def test_source_to_claim_mapping_and_stray_reference_cleanup():
         assert not resp_no_mf.content.strip().endswith("2.")
 
     # 4. Test fallback mode when official circular is omitted vs present
-    with patch.object(gemini_assistant, "is_llm_ready", return_value=False):
+    with patch.object(ai_assistant, "is_llm_ready", return_value=False):
         # When circular is omitted: specific mutual-fund concentration claim must NOT be present
         resp_fb_no_mf = await orchestrator_no_mf.answer_query("What are the diversification rules?")
         assert "Statutory Mutual Fund Concentration Norms" not in resp_fb_no_mf.content
