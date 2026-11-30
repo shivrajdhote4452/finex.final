@@ -113,11 +113,7 @@ async def get_instrument_quotes_batch(
     """Fetch verified quotes for multiple instruments in one concurrent batch without 404 errors."""
     cid = getattr(request.state, "correlation_id", None)
     if symbols:
-        raw_list = [
-            s.upper().replace(".NS", "").replace("NSE:", "").strip()
-            for s in symbols.split(",")
-            if s.strip()
-        ]
+        raw_list = [s.upper().replace(".NS", "").replace("NSE:", "").strip() for s in symbols.split(",") if s.strip()]
     else:
         insts = await provider.search_instruments("")
         raw_list = [
