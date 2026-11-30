@@ -372,6 +372,7 @@ async def post_message_to_conversation(
         conversation_id=conversation_id,
         correlation_id=cid,
         db=db,
+        user_id=user_id,
     )
 
     # 3. Store assistant message

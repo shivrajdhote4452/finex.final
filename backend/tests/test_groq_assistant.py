@@ -363,3 +363,61 @@ def test_router_status_endpoint_configured_but_unverified_mode(client):
         assert data["is_verified_working"] is False
         assert data["provider"] == "groq-configured"
         assert "is configured" in data["status_message"].lower()
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_portfolio_inquiry_grounds_in_virtual_holdings():
+    """Verify AskFinEx orchestrator injects user's virtual portfolio snapshot into Groq prompt."""
+    from backend.app.domain.ai_orchestration import AIIntent, AIOrchestrator
+
+    orch = AIOrchestrator()
+    snapshot = (
+        "Virtual Cash Balance: ₹71,711.00 (INR)\n"
+        "Total Invested Equity Cost Basis: ₹28,289.00\n"
+        "Active Equity Holdings:\n"
+        "- RELIANCE: 5 shares @ avg buy ₹2,797.50 (cost basis ₹13,987.50, 49.4% of invested equity)"
+    )
+    captured = {}
+
+    async def fake_llm(prompt: str, sys_prompt: str):
+        captured["sys_prompt"] = sys_prompt
+        return "Your virtual cash is ₹71,711.00 and your largest equity holding is RELIANCE."
+
+    with (
+        patch.object(orch, "_build_user_portfolio_context", new_callable=AsyncMock, return_value=snapshot),
+        patch.object(ai_assistant, "is_llm_ready", return_value=True),
+        patch.object(ai_assistant, "call_llm_api", side_effect=fake_llm),
+    ):
+        resp = await orch.answer_query(
+            query="What is my portfolio summary?",
+            conversation_id="conv-test",
+            user_id="usr-1",
+            db=MagicMock(),
+        )
+        assert resp.intent == AIIntent.PORTFOLIO_INQUIRY
+        assert resp.headline == "Your Virtual Portfolio Summary"
+        assert "RELIANCE" in captured["sys_prompt"]
+        assert "₹71,711.00" in resp.content
+
+
+@pytest.mark.asyncio
+async def test_orchestrator_portfolio_inquiry_deterministic_fallback_when_llm_offline():
+    """Verify portfolio summary still returns verified snapshot when Groq LLM is offline."""
+    from backend.app.domain.ai_orchestration import AIIntent, AIOrchestrator
+
+    orch = AIOrchestrator()
+    snapshot = "Virtual Cash Balance: ₹71,711.00 (INR)\nActive Equity Holdings:\n- TCS: 5 shares @ avg buy ₹2,407.50"
+
+    with (
+        patch.object(orch, "_build_user_portfolio_context", new_callable=AsyncMock, return_value=snapshot),
+        patch.object(ai_assistant, "is_llm_ready", return_value=False),
+    ):
+        resp = await orch.answer_query(
+            query="Analyze my holdings",
+            conversation_id="conv-test",
+            user_id="usr-1",
+            db=MagicMock(),
+        )
+        assert resp.intent == AIIntent.PORTFOLIO_INQUIRY
+        assert "TCS" in resp.content
+        assert "₹71,711.00" in resp.content
