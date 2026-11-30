@@ -14,6 +14,7 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
   const {
     virtualCash,
     holdings,
+    marketQuotes,
     totalHoldingsValue,
     unrealizedPnL,
     totalPortfolioValue,
@@ -76,10 +77,11 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
 
   const isProfit = unrealizedPnL >= 0;
 
-  // Day P&L computed client-side from holdings dayChangePct
+  // Day P&L computed client-side from live marketQuotes (falling back to holdings dayChangePct)
   const dayPnL = holdings.reduce((sum, h) => {
-    const curVal = (Number(h.shares) || 0) * (Number(h.currentPrice) || 0);
-    const dayPct = Number(h.dayChangePct) || 0;
+    const livePrice = Number(marketQuotes[h.symbol]?.price ?? h.currentPrice) || 0;
+    const curVal = (Number(h.shares) || 0) * livePrice;
+    const dayPct = Number(marketQuotes[h.symbol]?.changePct ?? h.dayChangePct) || 0;
     const prevVal = curVal / (1 + dayPct / 100);
     return sum + (curVal - prevVal);
   }, 0);
