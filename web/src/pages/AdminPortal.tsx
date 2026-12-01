@@ -40,6 +40,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
     rejection_reasons: Array<{ reason: string; count: number }>;
     ai_usage: { conversations_count: number; messages_count: number };
     active_alert_rules: number;
+    top_portfolios?: Array<{
+      account_number: string;
+      display_name: string;
+      current_cash: number;
+      invested_cost: number;
+      total_value: number;
+    }>;
   } | null>(null);
   const [overviewLoading, setOverviewLoading] = useState<boolean>(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
@@ -796,7 +803,47 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
                 <span style={{ color: 'var(--text-muted)' }}>Active Price Alert Rules</span>
                 <strong style={{ color: 'var(--color-profit)', fontFamily: 'var(--font-mono)' }}>{analyticsData.active_alert_rules.toLocaleString()}</strong>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = JSON.stringify({ overview: overviewData, analytics: analyticsData, exported_at: new Date().toISOString() }, null, 2);
+                  const blob = new Blob([payload], { type: 'application/json;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `finex_admin_summary_${new Date().toISOString().slice(0, 10)}.json`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                }}
+                className="admin-panel-clear-btn"
+                style={{ marginTop: 'auto', alignSelf: 'flex-start' }}
+              >
+                Export Summary JSON
+              </button>
             </div>
+
+            {analyticsData.top_portfolios && analyticsData.top_portfolios.length > 0 && (
+              <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
+                <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 12px 0' }}>
+                  Top Virtual Portfolios
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {analyticsData.top_portfolios.map((p) => (
+                    <div key={p.account_number} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <div>
+                        <strong style={{ color: 'var(--text-main)' }}>{p.display_name}</strong>
+                        <span style={{ color: 'var(--text-muted)', marginLeft: '6px', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>{p.account_number}</span>
+                      </div>
+                      <span style={{ color: 'var(--color-profit)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                        ₹{p.total_value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1020,7 +1067,47 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
                 <span style={{ color: 'var(--text-muted)' }}>Active Price Alert Rules</span>
                 <strong style={{ color: 'var(--color-profit)', fontFamily: 'var(--font-mono)' }}>{analyticsData.active_alert_rules.toLocaleString()}</strong>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = JSON.stringify({ overview: overviewData, analytics: analyticsData, exported_at: new Date().toISOString() }, null, 2);
+                  const blob = new Blob([payload], { type: 'application/json;charset=utf-8;' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `finex_admin_summary_${new Date().toISOString().slice(0, 10)}.json`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                }}
+                className="admin-panel-clear-btn"
+                style={{ marginTop: 'auto', alignSelf: 'flex-start' }}
+              >
+                Export Summary JSON
+              </button>
             </div>
+
+            {analyticsData.top_portfolios && analyticsData.top_portfolios.length > 0 && (
+              <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
+                <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 12px 0' }}>
+                  Top Virtual Portfolios
+                </h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {analyticsData.top_portfolios.map((p) => (
+                    <div key={p.account_number} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <div>
+                        <strong style={{ color: 'var(--text-main)' }}>{p.display_name}</strong>
+                        <span style={{ color: 'var(--text-muted)', marginLeft: '6px', fontFamily: 'var(--font-mono)', fontSize: '11px' }}>{p.account_number}</span>
+                      </div>
+                      <span style={{ color: 'var(--color-profit)', fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                        ₹{p.total_value.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
