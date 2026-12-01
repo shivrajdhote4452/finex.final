@@ -1818,6 +1818,27 @@ class ApiClient {
       return this.request<AdminOverviewResponse>('/admin/overview');
     },
 
+    getAnalytics: async () => {
+      return this.request<{
+        top_symbols: Array<{
+          symbol: string;
+          order_count: number;
+          buy_count: number;
+          sell_count: number;
+          total_quantity: number;
+        }>;
+        rejection_reasons: Array<{
+          reason: string;
+          count: number;
+        }>;
+        ai_usage: {
+          conversations_count: number;
+          messages_count: number;
+        };
+        active_alert_rules: number;
+      }>('/admin/analytics');
+    },
+
     getUsers: async (params?: {
       page?: number;
       limit?: number;
