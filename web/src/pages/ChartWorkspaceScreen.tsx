@@ -1329,7 +1329,7 @@ export const ChartWorkspaceScreen: React.FC<ChartWorkspaceProps> = () => {
                   backgroundColor: chartEngine === 'finex_live' ? '#FFFFFF' : '#10B981',
                 }}
               />
-              FinEx Live (Angel One)
+              FinEx Live ({(marketMode as { feed_label?: string } | null)?.feed_label?.toLowerCase().includes('yahoo') ? 'Yahoo Finance' : 'Angel One'})
             </button>
             <button
               onClick={() => setChartEngine('tradingview')}
@@ -1437,7 +1437,7 @@ export const ChartWorkspaceScreen: React.FC<ChartWorkspaceProps> = () => {
               border: `1px solid ${chartEngine === 'finex_live' ? 'rgba(16, 185, 129, 0.4)' : '#2563EB'}`,
             }}
           >
-            {chartEngine === 'finex_live' ? '⚡ FinEx Live Active (Angel One)' : '📈 TradingView Pro Active'}
+            {chartEngine === 'finex_live' ? `⚡ FinEx Live Active (${(marketMode as { feed_label?: string } | null)?.feed_label?.toLowerCase().includes('yahoo') ? 'Yahoo Finance' : 'Angel One'})` : '📈 TradingView Pro Active'}
           </span>
         </div>
       </div>
@@ -1639,7 +1639,7 @@ export const ChartWorkspaceScreen: React.FC<ChartWorkspaceProps> = () => {
             }}
           >
             {chartEngine === 'finex_live'
-              ? 'FinEx Live Charting Engine • Real-Time Angel One SmartAPI Feed'
+              ? `FinEx Live Charting Engine • ${(marketMode as { feed_label?: string } | null)?.feed_label || 'Real-Time Angel One SmartAPI Feed'}`
               : 'TradingView Advanced Interactive Charting Platform • Official NSE/BSE Feed'}
           </div>
 
