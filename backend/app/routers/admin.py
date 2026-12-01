@@ -1026,8 +1026,7 @@ class MarketProviderUpdateRequest(BaseModel):
 
 
 def _build_market_provider_status() -> dict[str, Any]:
-    from app.config import get_settings
-    from app.dependencies import get_angel_adapter, get_runtime_market_provider
+    from backend.app.dependencies import get_runtime_market_provider
 
     settings = get_settings()
     mode = getattr(settings, "MARKET_DATA_MODE", "")
@@ -1069,7 +1068,7 @@ async def set_admin_market_provider(
     request: Request,
 ):
     """Switches the active market data provider at runtime between Angel One and Yahoo Finance."""
-    from app.dependencies import get_angel_adapter, set_runtime_market_provider
+    from backend.app.dependencies import set_runtime_market_provider
 
     cid = getattr(request.state, "correlation_id", None)
     if payload.provider == "angel_one" and not get_angel_adapter().is_configured():
