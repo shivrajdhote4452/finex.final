@@ -52,16 +52,29 @@ settings = get_settings()
 @router.get("/mode")
 async def get_market_data_mode(request: Request):
     """Return active data mode, feed coverage label, and SEBI compliance status."""
+    from backend.app.dependencies import get_angel_adapter, get_runtime_market_provider
+
     cid = getattr(request.state, "correlation_id", None)
     mode = settings.MARKET_DATA_MODE
+    runtime_override = get_runtime_market_provider()
+    angel_configured = bool(get_angel_adapter().is_configured())
 
-    feed_label = "NSE Historical Replay"
-    if mode == "INDIAN_LIVE_DATA":
+    if runtime_override == "yfinance":
+        active_provider = "yfinance"
+        feed_label = "Yahoo Finance (yfinance)"
+    elif runtime_override == "angel_one" or (
+        runtime_override is None and mode == "INDIAN_LIVE_DATA" and angel_configured
+    ):
+        active_provider = "angel_one"
         feed_label = "Angel One SmartAPI (Live NSE Feed)"
+    else:
+        active_provider = "yfinance"
+        feed_label = "NSE Historical Replay"
 
     return create_response_envelope(
         data={
             "mode": mode,
+            "active_provider": active_provider,
             "feed_label": feed_label,
             "currency": "INR",
             "is_simulated": mode != "INDIAN_LIVE_DATA",
