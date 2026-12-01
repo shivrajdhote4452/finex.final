@@ -65,6 +65,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
   const [marketProvider, setMarketProvider] = useState<'angel_one' | 'yfinance' | null>(null);
   const [angelConfigured, setAngelConfigured] = useState(false);
   const [providerSwitching, setProviderSwitching] = useState(false);
+  const [providerError, setProviderError] = useState<string | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(false);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [healthAutoRefresh, setHealthAutoRefresh] = useState<boolean>(false);
@@ -243,10 +244,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
     try {
       const [data, providerInfo] = await Promise.all([
         apiClient.admin.getSystemHealth(),
-        apiClient.admin.getMarketProvider().catch(() => null),
+        apiClient.admin.getMarketProvider().catch((err: any) => {
+          setProviderError(err?.message || 'Failed to load market provider status');
+          return null;
+        }),
       ]);
       setHealthData(data);
       if (providerInfo) {
+        setProviderError(null);
         setMarketProvider(providerInfo.active_provider);
         setAngelConfigured(providerInfo.angel_configured);
       }
@@ -903,6 +908,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
             <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
               Switch live quotes &amp; charts between Angel One SmartAPI (live NSE) and Yahoo Finance (fast, no login).
             </div>
+            {providerError && (
+              <div style={{ fontSize: '11px', color: 'var(--color-loss)', marginTop: '4px' }}>
+                {providerError}
+              </div>
+            )}
           </div>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             <button
@@ -910,9 +920,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
               disabled={providerSwitching || !angelConfigured}
               onClick={async () => {
                 setProviderSwitching(true);
+                setProviderError(null);
                 try {
                   const res = await apiClient.admin.setMarketProvider('angel_one');
                   setMarketProvider(res.active_provider);
+                } catch (err: any) {
+                  setProviderError(err?.message || 'Failed to switch to Angel One');
                 } finally {
                   setProviderSwitching(false);
                 }
@@ -936,9 +949,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
               disabled={providerSwitching}
               onClick={async () => {
                 setProviderSwitching(true);
+                setProviderError(null);
                 try {
                   const res = await apiClient.admin.setMarketProvider('yfinance');
                   setMarketProvider(res.active_provider);
+                } catch (err: any) {
+                  setProviderError(err?.message || 'Failed to switch to Yahoo Finance');
                 } finally {
                   setProviderSwitching(false);
                 }
