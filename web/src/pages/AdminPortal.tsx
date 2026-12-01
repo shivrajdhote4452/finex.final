@@ -62,10 +62,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
 
   // System Health State
   const [healthData, setHealthData] = useState<AdminSystemHealthResponse | null>(null);
-  const [marketProvider, setMarketProvider] = useState<'angel_one' | 'yfinance' | null>(null);
-  const [angelConfigured, setAngelConfigured] = useState(false);
-  const [providerSwitching, setProviderSwitching] = useState(false);
-  const [providerError, setProviderError] = useState<string | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(false);
   const [healthError, setHealthError] = useState<string | null>(null);
   const [healthAutoRefresh, setHealthAutoRefresh] = useState<boolean>(false);
@@ -242,19 +238,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
     setHealthLoading(true);
     setHealthError(null);
     try {
-      const [data, providerInfo] = await Promise.all([
-        apiClient.admin.getSystemHealth(),
-        apiClient.admin.getMarketProvider().catch((err: any) => {
-          setProviderError(err?.message || 'Failed to load market provider status');
-          return null;
-        }),
-      ]);
+      const data = await apiClient.admin.getSystemHealth();
       setHealthData(data);
-      if (providerInfo) {
-        setProviderError(null);
-        setMarketProvider(providerInfo.active_provider);
-        setAngelConfigured(providerInfo.angel_configured);
-      }
     } catch (err: any) {
       if (err?.status === 401) {
         setAdminAuthState('login');
@@ -901,80 +886,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        {/* Market Data Provider Switcher */}
-        <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
-          <div>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: 'var(--text-main)' }}>Market Data Provider</div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Switch live quotes &amp; charts between Angel One SmartAPI (live NSE) and Yahoo Finance (fast, no login).
-            </div>
-            {providerError && (
-              <div style={{ fontSize: '11px', color: 'var(--color-loss)', marginTop: '4px' }}>
-                {providerError}
-              </div>
-            )}
-          </div>
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
-            <button
-              type="button"
-              disabled={providerSwitching || !angelConfigured}
-              onClick={async () => {
-                setProviderSwitching(true);
-                setProviderError(null);
-                try {
-                  const res = await apiClient.admin.setMarketProvider('angel_one');
-                  setMarketProvider(res.active_provider);
-                } catch (err: any) {
-                  setProviderError(err?.message || 'Failed to switch to Angel One');
-                } finally {
-                  setProviderSwitching(false);
-                }
-              }}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 'var(--radius-xs)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: providerSwitching || !angelConfigured ? 'not-allowed' : 'pointer',
-                backgroundColor: marketProvider === 'angel_one' ? 'var(--color-action)' : 'transparent',
-                color: marketProvider === 'angel_one' ? '#0b0e11' : 'var(--text-main)',
-                opacity: !angelConfigured ? 0.5 : 1,
-              }}
-            >
-              Angel One (Live)
-            </button>
-            <button
-              type="button"
-              disabled={providerSwitching}
-              onClick={async () => {
-                setProviderSwitching(true);
-                setProviderError(null);
-                try {
-                  const res = await apiClient.admin.setMarketProvider('yfinance');
-                  setMarketProvider(res.active_provider);
-                } catch (err: any) {
-                  setProviderError(err?.message || 'Failed to switch to Yahoo Finance');
-                } finally {
-                  setProviderSwitching(false);
-                }
-              }}
-              style={{
-                padding: '6px 12px',
-                borderRadius: 'var(--radius-xs)',
-                border: '1px solid var(--border-subtle)',
-                fontSize: '12px',
-                fontWeight: 600,
-                cursor: providerSwitching ? 'not-allowed' : 'pointer',
-                backgroundColor: marketProvider === 'yfinance' ? 'var(--color-action)' : 'transparent',
-                color: marketProvider === 'yfinance' ? '#0b0e11' : 'var(--text-main)',
-              }}
-            >
-              Yahoo Finance (Fast)
-            </button>
-          </div>
-        </div>
-
         <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px' }}>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', cursor: 'pointer' }}>
             <input

@@ -62,15 +62,12 @@ def get_market_data_provider() -> AbstractMarketDataProvider:
             _shared_real_provider_key = key
         return _shared_real_provider
 
-    use_angel = _runtime_market_provider == "angel_one" or (
-        _runtime_market_provider is None and mode == "INDIAN_LIVE_DATA"
-    )
-    if use_angel:
+    if mode == "INDIAN_LIVE_DATA":
         angel = get_angel_adapter()
         if angel.is_configured():
             return angel
 
-    key = ("live", env, allow_fixtures, mode, _runtime_market_provider)
+    key = ("live", env, allow_fixtures, mode)
     if _shared_real_provider is None or _shared_real_provider_key != key:
         _shared_real_provider = RealMarketDataProvider(force_cache=False, allow_fixture_fallback=allow_fixtures)
         _shared_real_provider_key = key
