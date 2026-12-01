@@ -1900,6 +1900,29 @@ class ApiClient {
       return this.request<AdminSystemHealthResponse>('/admin/system-health');
     },
 
+    getMarketProvider: async () => {
+      return this.request<{
+        active_provider: 'angel_one' | 'yfinance';
+        runtime_override: string | null;
+        configured_mode: string;
+        angel_configured: boolean;
+        options: Array<{ id: 'angel_one' | 'yfinance'; label: string; available: boolean }>;
+      }>('/admin/market-provider');
+    },
+
+    setMarketProvider: async (provider: 'angel_one' | 'yfinance') => {
+      return this.request<{
+        active_provider: 'angel_one' | 'yfinance';
+        runtime_override: string | null;
+        configured_mode: string;
+        angel_configured: boolean;
+        options: Array<{ id: 'angel_one' | 'yfinance'; label: string; available: boolean }>;
+      }>('/admin/market-provider', {
+        method: 'POST',
+        body: JSON.stringify({ provider }),
+      });
+    },
+
     getErrors: async (params?: {
       page?: number;
       limit?: number;

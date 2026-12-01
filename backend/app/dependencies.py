@@ -30,8 +30,25 @@ def set_angel_adapter(adapter: AngelOneMarketAdapter) -> None:
     _angel_adapter_instance = adapter
 
 
+_runtime_market_provider: Optional[str] = None
+
+
+def get_runtime_market_provider() -> Optional[str]:
+    """Return runtime market provider override ('angel_one', 'yfinance', or None)."""
+    return _runtime_market_provider
+
+
+def set_runtime_market_provider(provider: Optional[str]) -> Optional[str]:
+    """Set runtime market provider override ('angel_one', 'yfinance', or None)."""
+    global _runtime_market_provider
+    if provider is not None and provider not in ("angel_one", "yfinance"):
+        raise ValueError(f"Unsupported market provider: {provider}")
+    _runtime_market_provider = provider
+    return _runtime_market_provider
+
+
 def get_market_data_provider() -> AbstractMarketDataProvider:
-    """FastAPI Dependency for active AbstractMarketDataProvider based on MARKET_DATA_MODE."""
+    """FastAPI Dependency for active AbstractMarketDataProvider based on runtime override or MARKET_DATA_MODE."""
     global _shared_real_provider, _shared_real_provider_key
     settings = get_settings()
     env = settings.ENVIRONMENT
@@ -45,12 +62,15 @@ def get_market_data_provider() -> AbstractMarketDataProvider:
             _shared_real_provider_key = key
         return _shared_real_provider
 
-    if mode == "INDIAN_LIVE_DATA":
+    use_angel = _runtime_market_provider == "angel_one" or (
+        _runtime_market_provider is None and mode == "INDIAN_LIVE_DATA"
+    )
+    if use_angel:
         angel = get_angel_adapter()
         if angel.is_configured():
             return angel
 
-    key = ("live", env, allow_fixtures, mode)
+    key = ("live", env, allow_fixtures, mode, _runtime_market_provider)
     if _shared_real_provider is None or _shared_real_provider_key != key:
         _shared_real_provider = RealMarketDataProvider(force_cache=False, allow_fixture_fallback=allow_fixtures)
         _shared_real_provider_key = key
