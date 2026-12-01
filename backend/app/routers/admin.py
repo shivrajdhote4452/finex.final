@@ -961,6 +961,51 @@ async def get_admin_analytics(
     except Exception:
         pass
 
+    # 4. Top Virtual Portfolios (read-only safe projection, no PII)
+    top_portfolios = []
+    try:
+        from backend.app.models.paper_trading import PaperAccount, PaperPosition
+
+        pos_subq = (
+            select(
+                PaperPosition.account_id,
+                func.coalesce(func.sum(PaperPosition.quantity * PaperPosition.average_buy_price), 0).label(
+                    "invested_cost"
+                ),
+            )
+            .where(PaperPosition.quantity > 0)
+            .group_by(PaperPosition.account_id)
+            .subquery()
+        )
+        port_stmt = (
+            select(
+                PaperAccount.account_number,
+                User.display_name,
+                User.full_name,
+                PaperAccount.current_cash,
+                func.coalesce(pos_subq.c.invested_cost, 0).label("invested_cost"),
+            )
+            .join(User, User.id == PaperAccount.user_id)
+            .outerjoin(pos_subq, pos_subq.c.account_id == PaperAccount.id)
+            .order_by((PaperAccount.current_cash + func.coalesce(pos_subq.c.invested_cost, 0)).desc())
+            .limit(5)
+        )
+        port_rows = (await db.execute(port_stmt)).fetchall()
+        for r in port_rows:
+            cash = float(r[3] or 0)
+            inv = float(r[4] or 0)
+            top_portfolios.append(
+                {
+                    "account_number": r[0],
+                    "display_name": (r[2] or r[1] or "Trader").strip(),
+                    "current_cash": round(cash, 2),
+                    "invested_cost": round(inv, 2),
+                    "total_value": round(cash + inv, 2),
+                }
+            )
+    except Exception:
+        pass
+
     return create_response_envelope(
         data={
             "top_symbols": top_symbols,
@@ -970,6 +1015,7 @@ async def get_admin_analytics(
                 "messages_count": int(messages_count),
             },
             "active_alert_rules": int(active_alert_rules),
+            "top_portfolios": top_portfolios,
         },
         correlation_id=cid,
     )

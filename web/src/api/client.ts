@@ -1836,6 +1836,13 @@ class ApiClient {
           messages_count: number;
         };
         active_alert_rules: number;
+        top_portfolios?: Array<{
+          account_number: string;
+          display_name: string;
+          current_cash: number;
+          invested_cost: number;
+          total_value: number;
+        }>;
       }>('/admin/analytics');
     },
 
