@@ -135,13 +135,14 @@ async def get_instrument_quotes_batch(
             q = await provider.get_latest_quote(sym)
             if not q:
                 return sym, None, None
-            prev_close = None
-            try:
-                bars = await provider.get_historical_bars(sym, interval="1D", days=7)
-                if bars and len(bars) >= 2:
-                    prev_close = float(bars[-2].close)
-            except Exception:
-                prev_close = None
+            prev_close = float(q.close_price) if getattr(q, "close_price", None) else None
+            if not prev_close or prev_close <= 0:
+                try:
+                    bars = await provider.get_historical_bars(sym, interval="1D", days=7)
+                    if bars and len(bars) >= 2:
+                        prev_close = float(bars[-2].close)
+                except Exception:
+                    prev_close = None
             return sym, q, prev_close
         except Exception:
             return sym, None, None
