@@ -877,3 +877,99 @@ async def get_admin_errors_summary(
         errors_by_feature=errors_by_feature,
     )
     return create_response_envelope(summary_data.model_dump(), correlation_id=cid)
+
+
+@router.get(
+    "/analytics",
+    summary="Admin Read-Only Platform Analytics",
+    description="Returns top traded symbols, order rejection reason breakdown, AI usage counts, and active alert rule counts.",
+)
+async def get_admin_analytics(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    cid = getattr(request.state, "correlation_id", "none")
+
+    # 1. Top traded symbols (read-only aggregate)
+    from sqlalchemy import case
+
+    sym_stmt = (
+        select(
+            PaperOrder.symbol,
+            func.count(PaperOrder.id).label("order_count"),
+            func.sum(case((PaperOrder.side == "BUY", 1), else_=0)).label("buy_count"),
+            func.sum(case((PaperOrder.side == "SELL", 1), else_=0)).label("sell_count"),
+            func.coalesce(func.sum(PaperOrder.quantity), 0).label("total_quantity"),
+        )
+        .group_by(PaperOrder.symbol)
+        .order_by(func.count(PaperOrder.id).desc())
+        .limit(8)
+    )
+    sym_rows = (await db.execute(sym_stmt)).fetchall()
+    top_symbols = [
+        {
+            "symbol": r[0],
+            "order_count": int(r[1] or 0),
+            "buy_count": int(r[2] or 0),
+            "sell_count": int(r[3] or 0),
+            "total_quantity": float(r[4] or 0),
+        }
+        for r in sym_rows
+        if r[0]
+    ]
+
+    # 2. Order rejection reasons breakdown
+    rej_stmt = (
+        select(
+            PaperOrder.rejection_reason,
+            func.count(PaperOrder.id).label("cnt"),
+        )
+        .where(PaperOrder.status == "REJECTED")
+        .group_by(PaperOrder.rejection_reason)
+        .order_by(func.count(PaperOrder.id).desc())
+        .limit(6)
+    )
+    rej_rows = (await db.execute(rej_stmt)).fetchall()
+    rejection_reasons = [
+        {
+            "reason": (r[0] or "Failure reason unavailable").strip() or "Failure reason unavailable",
+            "count": int(r[1] or 0),
+        }
+        for r in rej_rows
+    ]
+
+    # 3. AI conversations & messages + active alert rules
+    conversations_count = 0
+    messages_count = 0
+    active_alert_rules = 0
+    try:
+        from backend.app.models.rag import AIConversation, AIMessage
+
+        conversations_count = (
+            await db.execute(select(func.count(AIConversation.id)).where(AIConversation.is_deleted.is_(False)))
+        ).scalar() or 0
+        messages_count = (await db.execute(select(func.count(AIMessage.id)))).scalar() or 0
+    except Exception:
+        pass
+
+    try:
+        from backend.app.models.alerts import AlertRule
+
+        active_alert_rules = (
+            await db.execute(select(func.count(AlertRule.id)).where(AlertRule.is_active.is_(True)))
+        ).scalar() or 0
+    except Exception:
+        pass
+
+    return create_response_envelope(
+        data={
+            "top_symbols": top_symbols,
+            "rejection_reasons": rejection_reasons,
+            "ai_usage": {
+                "conversations_count": int(conversations_count),
+                "messages_count": int(messages_count),
+            },
+            "active_alert_rules": int(active_alert_rules),
+        },
+        correlation_id=cid,
+    )

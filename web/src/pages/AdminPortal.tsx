@@ -35,6 +35,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
 
   // Overview State
   const [overviewData, setOverviewData] = useState<AdminOverviewResponse | null>(null);
+  const [analyticsData, setAnalyticsData] = useState<{
+    top_symbols: Array<{ symbol: string; order_count: number; buy_count: number; sell_count: number; total_quantity: number }>;
+    rejection_reasons: Array<{ reason: string; count: number }>;
+    ai_usage: { conversations_count: number; messages_count: number };
+    active_alert_rules: number;
+  } | null>(null);
   const [overviewLoading, setOverviewLoading] = useState<boolean>(false);
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
@@ -51,6 +57,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
   const [healthData, setHealthData] = useState<AdminSystemHealthResponse | null>(null);
   const [healthLoading, setHealthLoading] = useState<boolean>(false);
   const [healthError, setHealthError] = useState<string | null>(null);
+  const [healthAutoRefresh, setHealthAutoRefresh] = useState<boolean>(false);
 
   // Errors Monitoring State
   const [errorsLoading, setErrorsLoading] = useState<boolean>(false);
@@ -203,8 +210,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
     setOverviewLoading(true);
     setOverviewError(null);
     try {
-      const data = await apiClient.admin.getOverview();
+      const [data, analytics] = await Promise.all([
+        apiClient.admin.getOverview(),
+        apiClient.admin.getAnalytics().catch(() => null),
+      ]);
       setOverviewData(data);
+      if (analytics) setAnalyticsData(analytics);
     } catch (err: any) {
       if (err?.status === 401) {
         setAdminAuthState('login');
@@ -238,6 +249,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
     if (activeTab === 'overview') fetchOverview();
     else if (activeTab === 'health') fetchHealth();
   }, [adminAuthState, activeTab, fetchOverview, fetchHealth]);
+
+  useEffect(() => {
+    if (adminAuthState !== 'authenticated' || activeTab !== 'health' || !healthAutoRefresh) return;
+    const timer = setInterval(() => {
+      fetchHealth();
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [adminAuthState, activeTab, healthAutoRefresh, fetchHealth]);
 
   // ---------------------------------------------------------------------------
   // RENDER: Checking Session
@@ -719,6 +738,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
             </div>
           )}
         </div>
+
+        {/* Platform Analytics: Top Symbols, Rejection Reasons & AI/Alerts Engagement */}
+        {analyticsData && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '16px' }}>
+            <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
+              <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 12px 0' }}>
+                Top Traded NSE Symbols
+              </h3>
+              {analyticsData.top_symbols.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No paper orders recorded yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {analyticsData.top_symbols.map((s) => (
+                    <div key={s.symbol} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <strong style={{ color: 'var(--text-main)' }}>{s.symbol}</strong>
+                      <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                        {s.order_count} orders ({s.buy_count}B / {s.sell_count}S · {s.total_quantity} sh)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
+              <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 12px 0' }}>
+                Order Rejection Reasons Breakdown
+              </h3>
+              {analyticsData.rejection_reasons.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No rejected orders recorded.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {analyticsData.rejection_reasons.map((r, idx) => (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', fontSize: '12px', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <span style={{ color: 'var(--color-loss)', lineHeight: 1.4 }}>{r.reason}</span>
+                      <span className="admin-pill admin-pill-neutral" style={{ flexShrink: 0 }}>{r.count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                AI &amp; Alerts Engagement
+              </h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>AskFinEx Conversations</span>
+                <strong style={{ color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>{analyticsData.ai_usage.conversations_count.toLocaleString()}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>AskFinEx Messages</span>
+                <strong style={{ color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>{analyticsData.ai_usage.messages_count.toLocaleString()}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Active Price Alert Rules</span>
+                <strong style={{ color: 'var(--color-profit)', fontFamily: 'var(--font-mono)' }}>{analyticsData.active_alert_rules.toLocaleString()}</strong>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
@@ -759,6 +839,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: '10px' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={healthAutoRefresh}
+              onChange={(e) => setHealthAutoRefresh(e.target.checked)}
+            />
+            Auto-refresh every 30s
+          </label>
+        </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '16px' }}>
           {/* Backend Process */}
           <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
@@ -872,6 +962,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({ onNavigateToApp }) => 
             </div>
           </div>
         </div>
+
+        {/* Platform Analytics: Top Symbols, Rejection Reasons & AI/Alerts Engagement */}
+        {analyticsData && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))', gap: '16px' }}>
+            <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
+              <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 12px 0' }}>
+                Top Traded NSE Symbols
+              </h3>
+              {analyticsData.top_symbols.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No paper orders recorded yet.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {analyticsData.top_symbols.map((s) => (
+                    <div key={s.symbol} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <strong style={{ color: 'var(--text-main)' }}>{s.symbol}</strong>
+                      <span style={{ color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                        {s.order_count} orders ({s.buy_count}B / {s.sell_count}S · {s.total_quantity} sh)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px' }}>
+              <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: '0 0 12px 0' }}>
+                Order Rejection Reasons Breakdown
+              </h3>
+              {analyticsData.rejection_reasons.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>No rejected orders recorded.</div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {analyticsData.rejection_reasons.map((r, idx) => (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', fontSize: '12px', padding: '6px 0', borderBottom: '1px solid var(--border-subtle)' }}>
+                      <span style={{ color: 'var(--color-loss)', lineHeight: 1.4 }}>{r.reason}</span>
+                      <span className="admin-pill admin-pill-neutral" style={{ flexShrink: 0 }}>{r.count}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div style={{ backgroundColor: 'var(--bg-card)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <h3 style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                AI &amp; Alerts Engagement
+              </h3>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>AskFinEx Conversations</span>
+                <strong style={{ color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>{analyticsData.ai_usage.conversations_count.toLocaleString()}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>AskFinEx Messages</span>
+                <strong style={{ color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>{analyticsData.ai_usage.messages_count.toLocaleString()}</strong>
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12.5px' }}>
+                <span style={{ color: 'var(--text-muted)' }}>Active Price Alert Rules</span>
+                <strong style={{ color: 'var(--color-profit)', fontFamily: 'var(--font-mono)' }}>{analyticsData.active_alert_rules.toLocaleString()}</strong>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
