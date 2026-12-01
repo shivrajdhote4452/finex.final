@@ -1019,3 +1019,63 @@ async def get_admin_analytics(
         },
         correlation_id=cid,
     )
+
+
+class MarketProviderUpdateRequest(BaseModel):
+    provider: Literal["angel_one", "yfinance"]
+
+
+def _build_market_provider_status() -> dict[str, Any]:
+    from app.config import get_settings
+    from app.dependencies import get_angel_adapter, get_runtime_market_provider
+
+    settings = get_settings()
+    mode = getattr(settings, "MARKET_DATA_MODE", "")
+    runtime_override = get_runtime_market_provider()
+    angel = get_angel_adapter()
+    angel_configured = bool(angel.is_configured())
+
+    if runtime_override == "yfinance":
+        active = "yfinance"
+    elif runtime_override == "angel_one":
+        active = "angel_one" if angel_configured else "yfinance"
+    elif mode == "INDIAN_LIVE_DATA" and angel_configured:
+        active = "angel_one"
+    else:
+        active = "yfinance"
+
+    return {
+        "active_provider": active,
+        "runtime_override": runtime_override,
+        "configured_mode": mode,
+        "angel_configured": angel_configured,
+        "options": [
+            {"id": "angel_one", "label": "Angel One SmartAPI (Live NSE)", "available": angel_configured},
+            {"id": "yfinance", "label": "Yahoo Finance (Fast, No Login)", "available": True},
+        ],
+    }
+
+
+@router.get("/market-provider")
+async def get_admin_market_provider(request: Request):
+    """Returns the active market data provider and available runtime options."""
+    cid = getattr(request.state, "correlation_id", None)
+    return create_response_envelope(data=_build_market_provider_status(), correlation_id=cid)
+
+
+@router.post("/market-provider")
+async def set_admin_market_provider(
+    payload: MarketProviderUpdateRequest,
+    request: Request,
+):
+    """Switches the active market data provider at runtime between Angel One and Yahoo Finance."""
+    from app.dependencies import get_angel_adapter, set_runtime_market_provider
+
+    cid = getattr(request.state, "correlation_id", None)
+    if payload.provider == "angel_one" and not get_angel_adapter().is_configured():
+        raise HTTPException(
+            status_code=400,
+            detail="Angel One SmartAPI credentials are not configured on this server.",
+        )
+    set_runtime_market_provider(payload.provider)
+    return create_response_envelope(data=_build_market_provider_status(), correlation_id=cid)
