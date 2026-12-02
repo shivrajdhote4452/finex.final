@@ -474,6 +474,7 @@ export const FinExLiveChart: React.FC<FinExLiveChartProps> = ({
     fetchHistory();
 
     // 3. Connect to WebSocket Tick Stream (Optional Live Stream)
+    let isDisposed = false;
     const wsBase = getWebSocketBaseUrl();
     const wsUrl = `${wsBase}/market/ws/${cleanSymbol}`;
 
@@ -482,11 +483,13 @@ export const FinExLiveChart: React.FC<FinExLiveChartProps> = ({
       wsRef.current = ws;
 
       ws.onopen = () => {
+        if (isDisposed) return;
         if (simTimerRef.current) clearInterval(simTimerRef.current);
         setFreshness((prev) => ({ ...prev, status: 'STREAMING' }));
       };
 
       ws.onmessage = (event) => {
+        if (isDisposed) return;
         try {
           const tick = JSON.parse(event.data);
           const INTERVAL_SECONDS: Record<string, number> = {
@@ -563,6 +566,7 @@ export const FinExLiveChart: React.FC<FinExLiveChartProps> = ({
       };
 
       ws.onclose = () => {
+        if (isDisposed) return;
         const simActive = isSimulatedRef.current;
         setFreshness((prev) => ({
           ...prev,
@@ -582,11 +586,14 @@ export const FinExLiveChart: React.FC<FinExLiveChartProps> = ({
     }
 
     return () => {
+      isDisposed = true;
       if (simTimerRef.current) {
         clearInterval(simTimerRef.current);
+        simTimerRef.current = null;
       }
       if (wsRef.current) {
         wsRef.current.close();
+        wsRef.current = null;
       }
       resizeObserver.disconnect();
       chart.remove();
