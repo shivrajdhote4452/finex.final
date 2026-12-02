@@ -45,6 +45,15 @@ export const OptionTradeModal: React.FC<OptionTradeModalProps> = ({
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    if (!Number.isFinite(lots) || !Number.isInteger(lots) || lots <= 0) {
+      setErrorMessage('Lots must be a positive whole number.');
+      return;
+    }
+    if (!Number.isFinite(premium) || premium <= 0) {
+      setErrorMessage('Option premium must be greater than zero.');
+      return;
+    }
     if (!riskAcknowledged) {
       setErrorMessage('You must acknowledge the mandatory risk disclosure before placing an options order.');
       return;
