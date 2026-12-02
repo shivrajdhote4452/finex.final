@@ -59,6 +59,16 @@ export const QuickTradeModal: React.FC = () => {
   };
 
   const handleSubmit = async () => {
+    if (isSubmitting) return;
+    if (!Number.isFinite(shares) || !Number.isInteger(shares) || shares <= 0) {
+      setErrorMessage('Quantity must be a positive whole number.');
+      return;
+    }
+    if (orderType === 'LIMIT' && (!Number.isFinite(limitPrice) || limitPrice <= 0)) {
+      setErrorMessage('Limit price must be greater than zero.');
+      return;
+    }
+
     setErrorMessage(null);
     setIsSubmitting(true);
 
