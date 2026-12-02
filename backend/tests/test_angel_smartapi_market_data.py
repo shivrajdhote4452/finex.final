@@ -727,3 +727,23 @@ def test_market_history_envelope_provenance_and_status(client):
     assert "freshness" in data
     assert data["freshness"] in ("LIVE", "CLOSED", "END_OF_DAY")
     assert isinstance(data["market_open"], bool)
+
+
+def test_angel_rate_limit_429_preserves_session_state():
+    """Verify HTTP 429 / rate-limit response does not trigger re-auth or corrupt jwt_token."""
+    adapter = AngelOneMarketAdapter(
+        api_key="mock_key",
+        client_id="mock_client",
+        mpin="1234",
+        totp_secret="JBSWY3DPEHPK3PXP",
+    )
+    adapter.jwt_token = "active_valid_jwt"
+
+    mock_sc = MagicMock()
+    mock_sc.ltpData.return_value = {"status": False, "message": "Too Many Requests", "errorcode": "429"}
+    adapter.smart_api = mock_sc
+
+    res = adapter._fetch_ltp_with_retry("NSE", "RELIANCE-EQ", "2885")
+    assert res["errorcode"] == "429"
+    assert adapter.jwt_token == "active_valid_jwt"
+    assert not mock_sc.generateSession.called
