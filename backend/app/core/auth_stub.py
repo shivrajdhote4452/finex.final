@@ -1,5 +1,6 @@
 from typing import Optional
 
+from backend.app.config import Environment, get_settings
 from backend.app.core.errors import UnauthorizedException
 from fastapi import Header
 from pydantic import BaseModel, Field
@@ -19,6 +20,12 @@ async def get_current_user_stub(
     NEVER used as production identity (reserved for Sprint 2 S2-API-01).
     Valid mock token format: 'Bearer test-user-token' or 'Bearer valid-user-<id>'
     """
+    if get_settings().ENVIRONMENT == Environment.PRODUCTION:
+        raise UnauthorizedException(
+            message="Authentication stub is disabled in production",
+            code="UNAUTHORIZED",
+        )
+
     if not authorization:
         raise UnauthorizedException(message="Missing Authorization header", code="MISSING_TOKEN")
 
