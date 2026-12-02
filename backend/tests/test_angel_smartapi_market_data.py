@@ -747,3 +747,26 @@ def test_angel_rate_limit_429_preserves_session_state():
     assert res["errorcode"] == "429"
     assert adapter.jwt_token == "active_valid_jwt"
     assert not mock_sc.generateSession.called
+
+
+@pytest.mark.asyncio
+async def test_market_hub_broadcast_isolates_dead_socket_and_prunes_empty_symbol():
+    """Verify dead WebSocket is removed on broadcast failure without affecting healthy subscribers, and empty symbols are pruned."""
+    from unittest.mock import AsyncMock
+
+    hub = MarketHub(enable_demo_simulation=False)
+    dead_ws = MagicMock()
+    dead_ws.send_text = AsyncMock(side_effect=RuntimeError("Socket closed"))
+    healthy_ws = MagicMock()
+    healthy_ws.send_text = AsyncMock()
+
+    hub.connections["RELIANCE"] = {dead_ws, healthy_ws}
+    await hub.broadcast_tick("RELIANCE", {"symbol": "RELIANCE", "ltp": 1370.0})
+
+    healthy_ws.send_text.assert_awaited_once()
+    assert dead_ws not in hub.connections["RELIANCE"]
+    assert healthy_ws in hub.connections["RELIANCE"]
+
+    # Disconnecting the last subscriber must prune the empty symbol key
+    hub.disconnect("RELIANCE", healthy_ws)
+    assert "RELIANCE" not in hub.connections
