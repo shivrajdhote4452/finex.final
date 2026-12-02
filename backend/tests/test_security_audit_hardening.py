@@ -680,12 +680,43 @@ async def test_legacy_raw_revocation_refresh_rotation_and_db_failure_isolation(a
 
 @pytest.mark.asyncio
 async def test_options_long_symbol_replay_resettlement_and_pricing_alignment(app):
+    from datetime import timedelta
+    from decimal import Decimal
+
+    from backend.app.dependencies import get_market_data_provider
+    from backend.app.ports.market_data import Quote
+
     uid = f"usr-sec-opt2-{uuid.uuid4().hex[:6]}"
     token = create_access_token(uid, "optcompat@example.com", "Option Compat")
     headers = {"Authorization": f"Bearer {token}"}
     today_expiry = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     future_expiry = (datetime.now(timezone.utc) + timedelta(days=14)).strftime("%Y-%m-%d")
     long_contract = "NIFTY5029OCT2624000CE"  # 21 chars (> PaperOrder.symbol VARCHAR(20))
+
+    class _DeterministicSpotProvider:
+        async def get_latest_quote(self, symbol: str):
+            now = datetime.now(timezone.utc)
+            return Quote(
+                canonical_id=f"NSE:{symbol}",
+                symbol=symbol,
+                price=Decimal("24000.00"),
+                open_price=Decimal("23950.00"),
+                high_price=Decimal("24050.00"),
+                low_price=Decimal("23900.00"),
+                close_price=Decimal("23980.00"),
+                currency="INR",
+                observed_at=now,
+                ingested_at=now,
+                source="deterministic_test_fixture",
+                source_uri="urn:test:nifty50",
+                source_evidence="test-spot-24000",
+                served_from_cache=False,
+                is_delayed=False,
+                is_stale=False,
+                data_status="fresh",
+            )
+
+    app.dependency_overrides[get_market_data_provider] = lambda: _DeterministicSpotProvider()
 
     async with AsyncSessionLocal() as session:
         session.add(
