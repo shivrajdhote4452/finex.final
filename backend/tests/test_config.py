@@ -22,6 +22,17 @@ def test_production_rejects_weak_or_default_secret():
     assert "at least 32 characters" in str(exc_info.value)
 
 
+def test_production_rejects_unset_jwt_secret(monkeypatch):
+    monkeypatch.delenv("JWT_SECRET_KEY", raising=False)
+    with pytest.raises(ValidationError) as exc_info:
+        Settings(
+            ENVIRONMENT=Environment.PRODUCTION,
+            DATABASE_URL="postgresql+asyncpg://prod_user:prod_pass@db.internal:5432/finex",
+            _env_file=None,
+        )
+    assert "at least 32 characters" in str(exc_info.value)
+
+
 def test_production_accepts_strong_secret():
     settings = Settings(
         ENVIRONMENT=Environment.PRODUCTION,
