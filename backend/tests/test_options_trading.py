@@ -310,33 +310,68 @@ def test_settle_option_position_put_otm():
 # =============================================================================
 # 4. API Endpoints Integration Tests
 # =============================================================================
+class _DeterministicSpotProvider:
+    async def get_latest_quote(self, symbol: str):
+        from datetime import datetime, timezone
+        from decimal import Decimal
+
+        from backend.app.ports.market_data import Quote
+
+        now = datetime.now(timezone.utc)
+        return Quote(
+            canonical_id=f"NSE:{symbol}",
+            symbol=symbol,
+            price=Decimal("24000.00"),
+            open_price=Decimal("23950.00"),
+            high_price=Decimal("24050.00"),
+            low_price=Decimal("23900.00"),
+            close_price=Decimal("23980.00"),
+            currency="INR",
+            observed_at=now,
+            ingested_at=now,
+            source="deterministic_test_fixture",
+            source_uri="urn:test:nifty50",
+            source_evidence="test-spot-24000",
+            served_from_cache=False,
+            is_delayed=False,
+            is_stale=False,
+            data_status="fresh",
+        )
+
+
 @pytest.mark.asyncio
 async def test_get_option_chain_nifty50_api():
     """GET /api/v1/market/options/chain/NIFTY 50 returns 200 with truthful strikes & Greeks envelope."""
-    app = create_app()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        res = await client.get("/api/v1/market/options/chain/NIFTY 50")
-        assert res.status_code == 200
-        payload = res.json()
-        assert "data" in payload
-        data = payload["data"]
-        assert data["underlying"] == "NIFTY 50"
-        assert data["lot_size"] == 25
-        assert len(data["strikes"]) >= 15
-        assert data["source"] in ("ANGEL_ONE_SMARTAPI", "MODEL_ESTIMATED")
-        assert "evidence_hash" in data
+    from backend.app.dependencies import get_market_data_provider
 
-        # Check call and put details on strike
-        first_row = data["strikes"][0]
-        assert "call" in first_row and "put" in first_row
-        assert "greeks" in first_row["call"]
-        assert "delta" in first_row["call"]["greeks"]
+    app = create_app()
+    app.dependency_overrides[get_market_data_provider] = lambda: _DeterministicSpotProvider()
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            res = await client.get("/api/v1/market/options/chain/NIFTY 50")
+            assert res.status_code == 200
+            payload = res.json()
+            assert "data" in payload
+            data = payload["data"]
+            assert data["underlying"] == "NIFTY 50"
+            assert data["lot_size"] == 25
+            assert len(data["strikes"]) >= 15
+            assert data["source"] in ("ANGEL_ONE_SMARTAPI", "MODEL_ESTIMATED")
+            assert "evidence_hash" in data
+
+            # Check call and put details on strike
+            first_row = data["strikes"][0]
+            assert "call" in first_row and "put" in first_row
+            assert "greeks" in first_row["call"]
+            assert "delta" in first_row["call"]["greeks"]
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.mark.asyncio
 async def test_options_chain_model_fallback_omits_unmodeled_fields():
     """When Angel One is unconfigured or unavailable, endpoint serves MODEL_ESTIMATED chain without invented numbers."""
-    from backend.app.dependencies import get_angel_adapter
+    from backend.app.dependencies import get_angel_adapter, get_market_data_provider
     from backend.app.services.angel_adapter import AngelOneMarketAdapter
 
     class DisabledAngelAdapter(AngelOneMarketAdapter):
@@ -348,31 +383,35 @@ async def test_options_chain_model_fallback_omits_unmodeled_fields():
 
     app = create_app()
     app.dependency_overrides[get_angel_adapter] = lambda: DisabledAngelAdapter(api_key=None)
+    app.dependency_overrides[get_market_data_provider] = lambda: _DeterministicSpotProvider()
 
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        res = await client.get("/api/v1/market/options/chain/NIFTY 50")
-        assert res.status_code == 200
-        data = res.json()["data"]
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            res = await client.get("/api/v1/market/options/chain/NIFTY 50")
+            assert res.status_code == 200
+            data = res.json()["data"]
 
-        # Truthful provenance: strictly MODEL_ESTIMATED, never claims ANGEL_ONE_SMARTAPI
-        assert data["source"] == "MODEL_ESTIMATED"
-        assert data["chain_type"] == "MODEL_ESTIMATED"
+            # Truthful provenance: strictly MODEL_ESTIMATED, never claims ANGEL_ONE_SMARTAPI
+            assert data["source"] == "MODEL_ESTIMATED"
+            assert data["chain_type"] == "MODEL_ESTIMATED"
 
-        # Truthful field gating: unmodeled fields MUST be None
-        assert data["pcr"] is None
-        assert data["max_pain"] is None
-        assert data["total_call_oi"] is None
-        assert data["total_put_oi"] is None
+            # Truthful field gating: unmodeled fields MUST be None
+            assert data["pcr"] is None
+            assert data["max_pain"] is None
+            assert data["total_call_oi"] is None
+            assert data["total_put_oi"] is None
 
-        for row in data["strikes"]:
-            assert row["call"]["open_interest"] is None
-            assert row["put"]["open_interest"] is None
-            assert row["call"]["volume"] is None
-            assert row["put"]["volume"] is None
-            assert row["call"]["change"] is None
-            assert row["put"]["change"] is None
-            assert row["call"]["is_model_estimated"] is True
-            assert row["put"]["is_model_estimated"] is True
+            for row in data["strikes"]:
+                assert row["call"]["open_interest"] is None
+                assert row["put"]["open_interest"] is None
+                assert row["call"]["volume"] is None
+                assert row["put"]["volume"] is None
+                assert row["call"]["change"] is None
+                assert row["put"]["change"] is None
+                assert row["call"]["is_model_estimated"] is True
+                assert row["put"]["is_model_estimated"] is True
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.mark.asyncio
