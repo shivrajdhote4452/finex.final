@@ -54,3 +54,23 @@ async def test_protected_route_valid_token_returns_200(app):
         assert body["success"] is True
         assert body["data"]["user_id"] == "11111111-2222-3333-4444-555555555555"
         assert body["data"]["role"] == "developer"
+
+
+@pytest.mark.asyncio
+async def test_protected_route_rejected_in_production(app, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.app.config import Environment
+
+    monkeypatch.setattr(
+        "backend.app.core.auth_stub.get_settings", lambda: SimpleNamespace(ENVIRONMENT=Environment.PRODUCTION)
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(
+            "/api/v1/sample/protected",
+            headers={"Authorization": "Bearer test-user-token"},
+        )
+        assert response.status_code == 401
+        body = response.json()
+        assert body["success"] is False
+        assert body["error"]["code"] == "UNAUTHORIZED"
