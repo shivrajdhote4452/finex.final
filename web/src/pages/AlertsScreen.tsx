@@ -46,6 +46,7 @@ export const AlertsScreen: React.FC = () => {
 
   const handleSaveAlert = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRule) return;
     const numericThreshold = Number(threshold);
     if (!Number.isFinite(numericThreshold) || numericThreshold <= 0) {
       showToast('Please enter a valid positive threshold price.', 'error', 'Invalid Threshold');
