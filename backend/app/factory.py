@@ -22,6 +22,7 @@ from backend.app.routers.ai_portfolio import router as ai_portfolio_router
 from backend.app.routers.alerts import router as alerts_router
 from backend.app.routers.auth import router as auth_router
 from backend.app.routers.auth import users_router
+from backend.app.routers.backtester import router as backtester_router
 from backend.app.routers.charts import router as charts_router
 from backend.app.routers.goals import router as goals_router
 from backend.app.routers.health import router as health_router
@@ -33,6 +34,7 @@ from backend.app.routers.portfolio_intelligence import router as portfolio_intel
 from backend.app.routers.risk import router as risk_router
 from backend.app.routers.sample import router as sample_router
 from backend.app.routers.spending import router as spending_router
+from backend.app.routers.tax_statement import router as tax_statement_router
 from backend.app.routers.watchlists import router as watchlists_router
 from fastapi import FastAPI
 from fastapi.exceptions import HTTPException as FastAPIHTTPException
@@ -213,8 +215,10 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(users_router, prefix=v1_prefix)
     app.include_router(risk_router, prefix=v1_prefix)
     app.include_router(market_router, prefix=v1_prefix)
+    app.include_router(backtester_router, prefix=v1_prefix)
     app.include_router(watchlists_router, prefix=v1_prefix)
     app.include_router(portfolio_router, prefix=v1_prefix)
+    app.include_router(tax_statement_router, prefix=v1_prefix)
     app.include_router(paper_trading_router, prefix=v1_prefix)
     app.include_router(ai_portfolio_router, prefix=v1_prefix)
     app.include_router(ai_chat_router, prefix=v1_prefix)

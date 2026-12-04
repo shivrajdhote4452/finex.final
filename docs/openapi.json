@@ -272,6 +272,82 @@
         "title": "AssistantChatRequest",
         "type": "object"
       },
+      "BacktestRunRequest": {
+        "properties": {
+          "candles": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candles"
+          },
+          "days": {
+            "default": 90,
+            "maximum": 365.0,
+            "minimum": 10.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "fast_period": {
+            "default": 9,
+            "title": "Fast Period",
+            "type": "integer"
+          },
+          "initial_capital": {
+            "default": 100000.0,
+            "title": "Initial Capital",
+            "type": "number"
+          },
+          "overbought": {
+            "default": 70.0,
+            "title": "Overbought",
+            "type": "number"
+          },
+          "oversold": {
+            "default": 30.0,
+            "title": "Oversold",
+            "type": "number"
+          },
+          "rsi_period": {
+            "default": 14,
+            "title": "Rsi Period",
+            "type": "integer"
+          },
+          "slow_period": {
+            "default": 21,
+            "title": "Slow Period",
+            "type": "integer"
+          },
+          "strategy": {
+            "default": "EMA_CROSSOVER",
+            "enum": [
+              "EMA_CROSSOVER",
+              "RSI_MEAN_REVERSION"
+            ],
+            "title": "Strategy",
+            "type": "string"
+          },
+          "symbol": {
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "symbol"
+        ],
+        "title": "BacktestRunRequest",
+        "type": "object"
+      },
       "CategoryUpdateRequest": {
         "properties": {
           "category_id": {
@@ -4193,6 +4269,64 @@
         ]
       }
     },
+    "/api/v1/backtester/run": {
+      "post": {
+        "description": "Run deterministic EMA Crossover or RSI Mean-Reversion backtest.",
+        "operationId": "run_backtest_endpoint_api_v1_backtester_run_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BacktestRunRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Backtest Endpoint",
+        "tags": [
+          "Strategy Backtester"
+        ]
+      }
+    },
     "/api/v1/charts/drawings": {
       "post": {
         "description": "Save or update drawing annotation anchored to instrument coordinates.",
@@ -7031,6 +7165,138 @@
         "summary": "Run Scenario Stress Test",
         "tags": [
           "Portfolio Intelligence & Scenarios"
+        ]
+      }
+    },
+    "/api/v1/portfolio/tax-statement": {
+      "get": {
+        "description": "Return FIFO P&L and Indian STCG/LTCG tax statement JSON.",
+        "operationId": "get_tax_statement_api_v1_portfolio_tax_statement_get",
+        "parameters": [
+          {
+            "description": "Financial year, e.g. '2026-27'",
+            "in": "query",
+            "name": "fy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Financial year, e.g. '2026-27'",
+              "title": "Fy"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Tax Statement",
+        "tags": [
+          "Portfolio Tax & P&L"
+        ]
+      }
+    },
+    "/api/v1/portfolio/tax-statement/export": {
+      "get": {
+        "description": "Download FIFO P&L and Indian STCG/LTCG tax statement as CSV.",
+        "operationId": "export_tax_statement_csv_api_v1_portfolio_tax_statement_export_get",
+        "parameters": [
+          {
+            "description": "Financial year, e.g. '2026-27'",
+            "in": "query",
+            "name": "fy",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Financial year, e.g. '2026-27'",
+              "title": "Fy"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Tax Statement Csv",
+        "tags": [
+          "Portfolio Tax & P&L"
         ]
       }
     },

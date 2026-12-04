@@ -1035,6 +1035,93 @@ class ApiClient {
   };
 
   // --- Paper Trading Engine ---
+  public backtester = {
+    run: async (payload: {
+      symbol: string;
+      strategy: 'EMA_CROSSOVER' | 'RSI_MEAN_REVERSION';
+      initial_capital: number;
+      days?: number;
+      fast_period?: number;
+      slow_period?: number;
+      rsi_period?: number;
+      oversold?: number;
+      overbought?: number;
+    }) => {
+      return this.request<{
+        symbol: string;
+        strategy: string;
+        initial_capital: number;
+        final_equity: number;
+        total_return_pct: number;
+        net_pnl: number;
+        total_trades: number;
+        win_rate_pct: number;
+        max_drawdown_pct: number;
+        sharpe_ratio: number;
+        profit_factor: number;
+        trades: Array<{
+          entry_timestamp: string;
+          exit_timestamp: string;
+          entry_price: number;
+          exit_price: number;
+          quantity: number;
+          pnl: number;
+        }>;
+        equity_curve: Array<{
+          timestamp: string;
+          equity: number;
+          drawdown_pct: number;
+        }>;
+      }>('/backtester/run', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+  };
+
+  public portfolioTax = {
+    getStatement: async (fy?: string) => {
+      const qs = fy && fy !== 'ALL' ? `?fy=${encodeURIComponent(fy)}` : '';
+      return this.request<{
+        fy: string;
+        summary: {
+          total_realized_pnl: number;
+          stcg_pnl: number;
+          ltcg_pnl: number;
+          total_unrealized_pnl: number;
+          total_turnover: number;
+          trade_count: number;
+        };
+        rows: Array<{
+          symbol: string;
+          buy_date: string;
+          sell_date: string;
+          holding_days: number;
+          tax_category: 'STCG' | 'LTCG';
+          quantity: number;
+          buy_price: number;
+          sell_price: number;
+          realized_pnl: number;
+        }>;
+      }>(`/portfolio/tax-statement${qs}`);
+    },
+
+    exportCsv: async (fy?: string): Promise<Blob> => {
+      const qs = fy && fy !== 'ALL' ? `?fy=${encodeURIComponent(fy)}` : '';
+      const token = this.getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${getApiBaseUrl()}/portfolio/tax-statement/export${qs}`, {
+        method: 'GET',
+        headers,
+      });
+      if (!res.ok) {
+        throw new ApiError(`Failed to export tax statement (${res.status})`, res.status);
+      }
+      return res.blob();
+    },
+  };
+
   public paperTrading = {
     getAccount: async () => {
       return this.request<{

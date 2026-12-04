@@ -28,6 +28,52 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
   const { showToast } = useToast();
 
   const [showRebalanceModal, setShowRebalanceModal] = useState(false);
+  const [showTaxModal, setShowTaxModal] = useState(false);
+  const [taxFy, setTaxFy] = useState<'ALL' | '2026-27' | '2025-26'>('ALL');
+  const [taxData, setTaxData] = useState<Awaited<ReturnType<typeof apiClient.portfolioTax.getStatement>> | null>(null);
+  const [taxLoading, setTaxLoading] = useState(false);
+  const [isDownloadingCsv, setIsDownloadingCsv] = useState(false);
+
+  useEffect(() => {
+    if (!showTaxModal) return;
+    let cancelled = false;
+    setTaxLoading(true);
+    apiClient.portfolioTax
+      .getStatement(taxFy)
+      .then((res) => {
+        if (!cancelled) setTaxData(res);
+      })
+      .catch((err: any) => {
+        if (!cancelled) showToast(err?.message || 'Failed to load tax statement.', 'error', 'Tax Statement');
+      })
+      .finally(() => {
+        if (!cancelled) setTaxLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showTaxModal, taxFy, showToast]);
+
+  const handleDownloadTaxCsv = async () => {
+    if (isDownloadingCsv) return;
+    setIsDownloadingCsv(true);
+    try {
+      const blob = await apiClient.portfolioTax.exportCsv(taxFy);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'finex_pnl_tax_statement.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('Tax statement CSV downloaded.', 'success', 'Export Complete');
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to export CSV.', 'error', 'Export Failed');
+    } finally {
+      setIsDownloadingCsv(false);
+    }
+  };
   const [positionsTab, setPositionsTab] = useState<'EQUITIES' | 'OPTIONS'>('EQUITIES');
   const [optionsPositions, setOptionsPositions] = useState<OptionPositionItem[]>([]);
   const [isOptionsLoading, setIsOptionsLoading] = useState<boolean>(false);
@@ -264,6 +310,14 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
               <span className="badge badge-cyan" style={{ fontSize: '10px' }}>
                 100% Reconciled
               </span>
+              <button
+                type="button"
+                onClick={() => setShowTaxModal(true)}
+                className="btn btn-secondary"
+                style={{ fontSize: '11px', padding: '4px 10px', cursor: 'pointer', marginLeft: 'auto' }}
+              >
+                Tax &amp; P&amp;L Report
+              </button>
             </div>
             <div
               className="tabular-nums"
@@ -845,6 +899,116 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
         onNavigate={onNavigate}
         maxItems={8}
       />
+
+      {/* Tax & P&L Report Modal */}
+      {showTaxModal && (
+        <div
+          className="modal-overlay"
+          onClick={() => setShowTaxModal(false)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.72)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 1000,
+            padding: '16px',
+          }}
+        >
+          <div
+            className="glass-card"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: '100%',
+              maxWidth: '720px',
+              padding: '24px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '16px',
+              maxHeight: '85vh',
+              overflowY: 'auto',
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <div>
+                <div style={{ fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>
+                  FIFO P&amp;L &amp; Indian Tax Statement
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                  STCG (&lt; 365 days) vs LTCG (≥ 365 days) matched chronologically
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+                <select
+                  value={taxFy}
+                  onChange={(e) => setTaxFy(e.target.value as 'ALL' | '2026-27' | '2025-26')}
+                  style={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    color: 'var(--text-main)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: '6px',
+                    padding: '6px 10px',
+                    fontSize: '12px',
+                  }}
+                >
+                  <option value="ALL">All Time</option>
+                  <option value="2026-27">FY 2026-27</option>
+                  <option value="2025-26">FY 2025-26</option>
+                </select>
+                <button
+                  type="button"
+                  disabled={isDownloadingCsv}
+                  onClick={handleDownloadTaxCsv}
+                  className="btn btn-action"
+                  style={{ fontSize: '12px', padding: '6px 12px', cursor: isDownloadingCsv ? 'not-allowed' : 'pointer' }}
+                >
+                  {isDownloadingCsv ? 'Exporting...' : 'Download CSV'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowTaxModal(false)}
+                  className="btn btn-secondary"
+                  style={{ fontSize: '12px', padding: '6px 10px', cursor: 'pointer' }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            {taxLoading ? (
+              <CardSkeleton />
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
+                <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Realized P&amp;L</div>
+                  <div className="tabular-nums" style={{ fontSize: '18px', fontWeight: 700, color: (taxData?.summary.total_realized_pnl ?? 0) >= 0 ? 'var(--color-profit)' : 'var(--color-loss)' }}>
+                    ₹{(taxData?.summary.total_realized_pnl ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+                <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>STCG (&lt; 1 Yr)</div>
+                  <div className="tabular-nums" style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
+                    ₹{(taxData?.summary.stcg_pnl ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+                <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>LTCG (≥ 1 Yr)</div>
+                  <div className="tabular-nums" style={{ fontSize: '18px', fontWeight: 700, color: 'var(--text-main)' }}>
+                    ₹{(taxData?.summary.ltcg_pnl ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+                <div style={{ padding: '12px', borderRadius: '8px', backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: '11px', color: 'var(--text-muted)' }}>Unrealized P&amp;L</div>
+                  <div className="tabular-nums" style={{ fontSize: '18px', fontWeight: 700, color: (taxData?.summary.total_unrealized_pnl ?? 0) >= 0 ? 'var(--color-profit)' : 'var(--color-loss)' }}>
+                    ₹{(taxData?.summary.total_unrealized_pnl ?? 0).toLocaleString('en-IN', { maximumFractionDigits: 2 })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Rebalance Simulator Modal */}
       {showRebalanceModal && (
