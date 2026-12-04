@@ -1035,6 +1035,49 @@ class ApiClient {
   };
 
   // --- Paper Trading Engine ---
+  public portfolioTax = {
+    getStatement: async (fy?: string) => {
+      const qs = fy && fy !== 'ALL' ? `?fy=${encodeURIComponent(fy)}` : '';
+      return this.request<{
+        fy: string;
+        summary: {
+          total_realized_pnl: number;
+          stcg_pnl: number;
+          ltcg_pnl: number;
+          total_unrealized_pnl: number;
+          total_turnover: number;
+          trade_count: number;
+        };
+        rows: Array<{
+          symbol: string;
+          buy_date: string;
+          sell_date: string;
+          holding_days: number;
+          tax_category: 'STCG' | 'LTCG';
+          quantity: number;
+          buy_price: number;
+          sell_price: number;
+          realized_pnl: number;
+        }>;
+      }>(`/portfolio/tax-statement${qs}`);
+    },
+
+    exportCsv: async (fy?: string): Promise<Blob> => {
+      const qs = fy && fy !== 'ALL' ? `?fy=${encodeURIComponent(fy)}` : '';
+      const token = this.getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${this.baseUrl}/portfolio/tax-statement/export${qs}`, {
+        method: 'GET',
+        headers,
+      });
+      if (!res.ok) {
+        throw new ApiError(`Failed to export tax statement (${res.status})`, res.status);
+      }
+      return res.blob();
+    },
+  };
+
   public paperTrading = {
     getAccount: async () => {
       return this.request<{
