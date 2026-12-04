@@ -360,9 +360,8 @@ async def evaluate_live_price_tick(
         title = f"Price Alert Triggered: {clean_sym}"
         body = f"{clean_sym} reached ₹{float(ltp_dec):,.2f} ({op} ₹{float(target):,.2f})"
         notif = Notification(
-            id=f"notif-{uuid.uuid4().hex[:12]}",
+            id=str(uuid.uuid4()),
             user_id=rule.user_id,
-            alert_rule_id=rule.id,
             title=title,
             body=body,
             category="PRICE_ALERT",

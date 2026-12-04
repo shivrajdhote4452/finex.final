@@ -1111,7 +1111,7 @@ class ApiClient {
       const token = this.getToken();
       const headers: Record<string, string> = {};
       if (token) headers['Authorization'] = `Bearer ${token}`;
-      const res = await fetch(`${this.baseUrl}/portfolio/tax-statement/export${qs}`, {
+      const res = await fetch(`${getApiBaseUrl()}/portfolio/tax-statement/export${qs}`, {
         method: 'GET',
         headers,
       });
