@@ -22,6 +22,7 @@ from backend.app.routers.ai_portfolio import router as ai_portfolio_router
 from backend.app.routers.alerts import router as alerts_router
 from backend.app.routers.auth import router as auth_router
 from backend.app.routers.auth import users_router
+from backend.app.routers.backtester import router as backtester_router
 from backend.app.routers.charts import router as charts_router
 from backend.app.routers.goals import router as goals_router
 from backend.app.routers.health import router as health_router
@@ -214,6 +215,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(users_router, prefix=v1_prefix)
     app.include_router(risk_router, prefix=v1_prefix)
     app.include_router(market_router, prefix=v1_prefix)
+    app.include_router(backtester_router, prefix=v1_prefix)
     app.include_router(watchlists_router, prefix=v1_prefix)
     app.include_router(portfolio_router, prefix=v1_prefix)
     app.include_router(tax_statement_router, prefix=v1_prefix)

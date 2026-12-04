@@ -1035,6 +1035,50 @@ class ApiClient {
   };
 
   // --- Paper Trading Engine ---
+  public backtester = {
+    run: async (payload: {
+      symbol: string;
+      strategy: 'EMA_CROSSOVER' | 'RSI_MEAN_REVERSION';
+      initial_capital: number;
+      days?: number;
+      fast_period?: number;
+      slow_period?: number;
+      rsi_period?: number;
+      oversold?: number;
+      overbought?: number;
+    }) => {
+      return this.request<{
+        symbol: string;
+        strategy: string;
+        initial_capital: number;
+        final_equity: number;
+        total_return_pct: number;
+        net_pnl: number;
+        total_trades: number;
+        win_rate_pct: number;
+        max_drawdown_pct: number;
+        sharpe_ratio: number;
+        profit_factor: number;
+        trades: Array<{
+          entry_timestamp: string;
+          exit_timestamp: string;
+          entry_price: number;
+          exit_price: number;
+          quantity: number;
+          pnl: number;
+        }>;
+        equity_curve: Array<{
+          timestamp: string;
+          equity: number;
+          drawdown_pct: number;
+        }>;
+      }>('/backtester/run', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+  };
+
   public portfolioTax = {
     getStatement: async (fy?: string) => {
       const qs = fy && fy !== 'ALL' ? `?fy=${encodeURIComponent(fy)}` : '';
