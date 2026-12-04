@@ -303,3 +303,87 @@ class AlertsService:
                 n["read_at"] = now_str
                 count += 1
         return count
+
+
+_LIVE_EVAL_THROTTLE: Dict[str, float] = {}
+
+
+async def evaluate_live_price_tick(
+    symbol: str,
+    ltp: float,
+    db: Any,
+    throttle_seconds: float = 1.0,
+) -> List[Dict[str, Any]]:
+    """Evaluate active DB alert rules for a live price tick with per-symbol throttling and one-shot idempotency."""
+    import time
+    from decimal import Decimal
+
+    from backend.app.models.alerts import AlertRule, Notification
+    from sqlalchemy import select
+
+    clean_sym = symbol.upper().replace(".NS", "").replace("NSE:", "").strip()
+    if not clean_sym or ltp <= 0:
+        return []
+
+    now_mono = time.monotonic()
+    last_eval = _LIVE_EVAL_THROTTLE.get(clean_sym, 0.0)
+    if throttle_seconds > 0 and (now_mono - last_eval) < throttle_seconds:
+        return []
+    _LIVE_EVAL_THROTTLE[clean_sym] = now_mono
+
+    ltp_dec = Decimal(str(ltp))
+    stmt = select(AlertRule).where(AlertRule.symbol == clean_sym, AlertRule.is_active.is_(True)).with_for_update()
+    res = await db.execute(stmt)
+    rules = res.scalars().all()
+    if not rules:
+        return []
+
+    now_utc = datetime.now(timezone.utc)
+    triggered_events: List[Dict[str, Any]] = []
+
+    for rule in rules:
+        op = str(getattr(rule, "comparison_operator", ">=") or ">=").strip()
+        target = Decimal(str(rule.threshold_value))
+        matched = (
+            (op == ">=" and ltp_dec >= target)
+            or (op == ">" and ltp_dec > target)
+            or (op == "<=" and ltp_dec <= target)
+            or (op == "<" and ltp_dec < target)
+        )
+        if not matched:
+            continue
+
+        # One-shot atomic deactivation so repeated ticks never fire duplicate notifications
+        rule.is_active = False
+        rule.last_triggered_at = now_utc
+
+        title = f"Price Alert Triggered: {clean_sym}"
+        body = f"{clean_sym} reached ₹{float(ltp_dec):,.2f} ({op} ₹{float(target):,.2f})"
+        notif = Notification(
+            id=f"notif-{uuid.uuid4().hex[:12]}",
+            user_id=rule.user_id,
+            alert_rule_id=rule.id,
+            title=title,
+            body=body,
+            category="PRICE_ALERT",
+            is_read=False,
+            created_at=now_utc,
+        )
+        db.add(notif)
+        triggered_events.append(
+            {
+                "type": "alert_triggered",
+                "alert_id": rule.id,
+                "user_id": rule.user_id,
+                "symbol": clean_sym,
+                "condition": op,
+                "target_price": float(target),
+                "triggered_ltp": float(ltp_dec),
+                "triggered_at": now_utc.isoformat(),
+            }
+        )
+
+    if triggered_events:
+        await db.commit()
+
+    return triggered_events

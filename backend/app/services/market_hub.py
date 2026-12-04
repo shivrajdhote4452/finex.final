@@ -145,6 +145,25 @@ class MarketHub:
         for ws in dead_sockets:
             self.disconnect(clean_symbol, ws)
 
+        # Evaluate active price alerts (throttled per symbol, one-shot idempotent)
+        try:
+            ltp_val = float(tick.get("ltp") or tick.get("close") or 0)
+            if ltp_val > 0 and self.connections.get(clean_symbol):
+                from backend.app.database import AsyncSessionLocal
+                from backend.app.domain.alerts_service import evaluate_live_price_tick
+
+                async with AsyncSessionLocal() as db:
+                    events = await evaluate_live_price_tick(clean_symbol, ltp_val, db)
+                for ev in events:
+                    ev_payload = json.dumps(ev)
+                    for ws in self.connections.get(clean_symbol, set()).copy():
+                        try:
+                            await ws.send_text(ev_payload)
+                        except Exception:
+                            pass
+        except Exception as exc:
+            logger.debug("Live alert evaluation skipped for %s: %s", clean_symbol, exc)
+
     async def get_latest_tick_snapshot(self, symbol: str) -> Dict[str, Any]:
         """Fetch or construct current tick payload for symbol."""
         clean_symbol = symbol.upper().replace(".NS", "").replace("NSE:", "").strip()

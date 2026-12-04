@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createChart, ColorType, IChartApi, ISeriesApi } from 'lightweight-charts';
 import { apiClient, getWebSocketBaseUrl } from '../../api/client';
 import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
 
 interface FinExLiveChartProps {
   symbol: string;
@@ -151,6 +152,8 @@ export const FinExLiveChart: React.FC<FinExLiveChartProps> = ({
   const [noDataAvailable, setNoDataAvailable] = useState<boolean>(false);
 
   const { resolvedTheme } = useTheme();
+  const { showToast } = useToast();
+  const triggeredAlertIdsRef = useRef<Set<string>>(new Set());
   const isLight = resolvedTheme === 'light';
 
   const cleanSymbol = symbol.replace('.NS', '').replace('NSE:', '').trim().toUpperCase();
@@ -492,6 +495,20 @@ export const FinExLiveChart: React.FC<FinExLiveChartProps> = ({
         if (isDisposed) return;
         try {
           const tick = JSON.parse(event.data);
+          if (tick?.type === 'alert_triggered') {
+            const alertId = String(tick.alert_id || '');
+            if (alertId && !triggeredAlertIdsRef.current.has(alertId)) {
+              triggeredAlertIdsRef.current.add(alertId);
+              const ltp = Number(tick.triggered_ltp || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+              const target = Number(tick.target_price || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+              showToast(
+                `${tick.symbol} hit ₹${ltp} (${tick.condition || '>='} ₹${target})`,
+                'info',
+                'Price Alert Triggered'
+              );
+            }
+            return;
+          }
           const INTERVAL_SECONDS: Record<string, number> = {
             ONE_MINUTE: 60,
             FIVE_MINUTE: 300,
