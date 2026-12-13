@@ -27,7 +27,6 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
   } = useFinancial();
   const { showToast } = useToast();
 
-  const [showRebalanceModal, setShowRebalanceModal] = useState(false);
   const [showTaxModal, setShowTaxModal] = useState(false);
   const [taxFy, setTaxFy] = useState<'ALL' | '2026-27' | '2025-26'>('ALL');
   const [taxData, setTaxData] = useState<Awaited<ReturnType<typeof apiClient.portfolioTax.getStatement>> | null>(null);
@@ -203,9 +202,6 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
         </div>
 
         <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-          <button onClick={() => setShowRebalanceModal(true)} className="btn btn-secondary">
-            ⚖️ Simulate Rebalance
-          </button>
           <button onClick={() => openQuickTrade()} className="btn-emerald" style={{ padding: '10px 20px', borderRadius: 'var(--radius-sm)', cursor: 'pointer' }}>
             ⚡ Instant Trade
           </button>
@@ -1006,58 +1002,6 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
-
-      {/* Rebalance Simulator Modal */}
-      {showRebalanceModal && (
-        <div className="modal-overlay" onClick={() => setShowRebalanceModal(false)}>
-          <div className="modal-content" style={{ maxWidth: '600px', padding: '32px' }} onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-              <h3 style={{ fontSize: '20px', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
-                FinEx Asset Allocation & Rebalance Simulator
-              </h3>
-              <button onClick={() => setShowRebalanceModal(false)} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', fontSize: '20px', cursor: 'pointer' }}>✕</button>
-            </div>
-
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '20px' }}>
-              Current portfolio has <strong>50.8%</strong> allocation in Technology (TCS + INFY). FinEx educational guidelines advise diversifying across uncorrelated sectors to help reduce unsystematic risk (note: diversification reduces some risks, but does not eliminate market risk or guarantee against loss).
-            </p>
-
-            <div style={{ backgroundColor: 'var(--bg-subtle)', border: '1px solid var(--border-subtle)', padding: '16px', borderRadius: 'var(--radius-sm)', marginBottom: '20px', fontSize: '13px' }}>
-              <strong style={{ color: 'var(--text-main)', display: 'block', marginBottom: '8px' }}>Recommended Simulated Execution Steps:</strong>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                  <span>Sell 3 shares of TCS:</span>
-                  <span style={{ color: 'var(--color-profit)' }}>+₹10,800 Virtual Cash</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                  <span>Buy 5 shares of HDFCBANK:</span>
-                  <span style={{ color: 'var(--color-primary)' }}>-₹8,000 Consideration</span>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-muted)' }}>
-                  <span>Buy 3 shares of TATAMOTORS:</span>
-                  <span style={{ color: 'var(--color-primary)' }}>-₹2,773 Consideration</span>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', gap: '12px' }}>
-              <button onClick={() => setShowRebalanceModal(false)} className="btn btn-secondary" style={{ flex: 1 }}>
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  setShowRebalanceModal(false);
-                  openQuickTrade('HDFCBANK');
-                }}
-                className="btn-emerald"
-                style={{ flex: 1, padding: '10px', borderRadius: 'var(--radius-sm)', cursor: 'pointer' }}
-              >
-                Execute Rebalancing Trade →
-              </button>
-            </div>
           </div>
         </div>
       )}
