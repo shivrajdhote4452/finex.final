@@ -26,10 +26,12 @@ from backend.app.routers.backtester import router as backtester_router
 from backend.app.routers.charts import router as charts_router
 from backend.app.routers.goals import router as goals_router
 from backend.app.routers.health import router as health_router
+from backend.app.routers.journal import router as journal_router
 from backend.app.routers.market import router as market_router
 from backend.app.routers.notifications import router as notifications_router
 from backend.app.routers.paper_trading import router as paper_trading_router
 from backend.app.routers.portfolio import router as portfolio_router
+from backend.app.routers.journal import router as journal_router
 from backend.app.routers.portfolio_intelligence import router as portfolio_intelligence_router
 from backend.app.routers.risk import router as risk_router
 from backend.app.routers.sample import router as sample_router
@@ -226,6 +228,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(alerts_router, prefix=v1_prefix)
     app.include_router(notifications_router, prefix=v1_prefix)
     app.include_router(portfolio_intelligence_router, prefix=v1_prefix)
+    app.include_router(journal_router, prefix=v1_prefix)
     app.include_router(goals_router, prefix=v1_prefix)
     app.include_router(charts_router, prefix=v1_prefix)
     app.include_router(spending_router, prefix=v1_prefix)

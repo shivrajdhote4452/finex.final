@@ -5,6 +5,40 @@
  * Conforms to the FinEx OpenAPI contract and response envelope specification.
  */
 
+export type JournalStrategyType =
+  | 'LEARNING'
+  | 'DIVERSIFICATION'
+  | 'CHART_PRACTICE'
+  | 'SIMULATION'
+  | 'OTHER';
+
+export interface TradeJournalEntry {
+  id: string;
+  order_id: string;
+  thesis: string | null;
+  strategy_type: JournalStrategyType | null;
+  confidence_level: number | null;
+  pre_trade_notes: string | null;
+  reflection: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface TradeJournalUpsertPayload {
+  thesis?: string | null;
+  strategy_type?: JournalStrategyType | null;
+  confidence_level?: number | null;
+  pre_trade_notes?: string | null;
+  reflection?: string | null;
+}
+
+export interface TradeJournalListResponse {
+  items: TradeJournalEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export type QuoteTrustLabel =
   | 'LIVE'
   | 'CACHED'
@@ -1154,6 +1188,27 @@ class ApiClient {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    },
+  };
+
+  public journal = {
+    listEntries: async (limit = 50, offset = 0) => {
+      return this.request<TradeJournalListResponse>(`/journal/entries?limit=${limit}&offset=${offset}`);
+    },
+    getByOrder: async (orderId: string) => {
+      return this.request<TradeJournalEntry>(`/journal/entries/by-order/${encodeURIComponent(orderId)}`);
+    },
+    upsertByOrder: async (orderId: string, payload: TradeJournalUpsertPayload) => {
+      return this.request<TradeJournalEntry>(`/journal/entries/by-order/${encodeURIComponent(orderId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+    },
+    deleteByOrder: async (orderId: string) => {
+      return this.request<{ deleted: boolean; order_id: string }>(
+        `/journal/entries/by-order/${encodeURIComponent(orderId)}`,
+        { method: 'DELETE' },
+      );
     },
   };
 

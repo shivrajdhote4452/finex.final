@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useFinancial, LedgerEntry } from '../context/FinancialContext';
 import { buildSafeCsvContent } from '../utils/security';
+import { TradeJournalSection } from '../components/trading/TradeJournalSection';
 
 export const TransactionsScreen: React.FC = () => {
   const {
@@ -516,6 +517,8 @@ export const TransactionsScreen: React.FC = () => {
           </div>
         </div>
       )}
+
+      <TradeJournalSection />
     </div>
   );
 };
