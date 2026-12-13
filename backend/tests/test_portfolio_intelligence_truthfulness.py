@@ -295,3 +295,108 @@ async def test_scenario_validation_and_cross_user_isolation(app):
             headers=headers_a,
         )
         assert sc_absent.status_code == 422
+
+
+def test_risk_alignment_matrix():
+    from backend.app.domain.portfolio_intelligence_service import SectorExposure, compute_risk_alignment
+
+    # NO_ASSESSMENT when band is missing or unknown
+    assert compute_risk_alignment(None, "COMPLETE").status == "NO_ASSESSMENT"
+    assert compute_risk_alignment("", "COMPLETE").status == "NO_ASSESSMENT"
+    assert compute_risk_alignment("Unknown", "COMPLETE").status == "NO_ASSESSMENT"
+
+    # UNAVAILABLE on EMPTY or PARTIAL_UNAVAILABLE
+    empty_res = compute_risk_alignment("Conservative", "EMPTY")
+    assert empty_res.status == "UNAVAILABLE"
+    assert empty_res.risk_band == "Conservative"
+
+    partial_res = compute_risk_alignment("Moderate", "PARTIAL_UNAVAILABLE")
+    assert partial_res.status == "UNAVAILABLE"
+    assert partial_res.risk_band == "Moderate"
+
+    # Conservative: aligned vs each REVIEW trigger
+    assert (
+        compute_risk_alignment(
+            "Conservative",
+            "COMPLETE",
+            equity_weight_pct=50.0,
+            top_holding_symbol="RELIANCE",
+            top_holding_pct=20.0,
+            sector_exposures=[
+                SectorExposure(
+                    sector="Energy & Petrochemicals", market_value=1000.0, weight_pct=30.0, securities_count=1
+                )
+            ],
+        ).status
+        == "ALIGNED"
+    )
+    cons_review = compute_risk_alignment(
+        "Conservative",
+        "COMPLETE",
+        equity_weight_pct=65.0,
+        top_holding_symbol="RELIANCE",
+        top_holding_pct=30.0,
+        sector_exposures=[
+            SectorExposure(sector="Energy & Petrochemicals", market_value=1000.0, weight_pct=45.0, securities_count=1)
+        ],
+    )
+    assert cons_review.status == "REVIEW"
+    assert len(cons_review.reasons) == 3
+
+    # Moderate: aligned vs REVIEW
+    assert (
+        compute_risk_alignment(
+            "Moderate",
+            "COMPLETE",
+            equity_weight_pct=80.0,
+            top_holding_symbol="TCS",
+            top_holding_pct=30.0,
+            sector_exposures=[
+                SectorExposure(
+                    sector="Information Technology", market_value=1000.0, weight_pct=45.0, securities_count=1
+                )
+            ],
+        ).status
+        == "ALIGNED"
+    )
+    mod_review = compute_risk_alignment(
+        "Moderate",
+        "COMPLETE",
+        equity_weight_pct=90.0,
+        top_holding_symbol="TCS",
+        top_holding_pct=40.0,
+        sector_exposures=[
+            SectorExposure(sector="Information Technology", market_value=1000.0, weight_pct=55.0, securities_count=1)
+        ],
+    )
+    assert mod_review.status == "REVIEW"
+    assert len(mod_review.reasons) == 3
+
+    # Aggressive: aligned vs REVIEW (no equity_max)
+    assert (
+        compute_risk_alignment(
+            "Aggressive",
+            "COMPLETE",
+            equity_weight_pct=95.0,
+            top_holding_symbol="INFY",
+            top_holding_pct=45.0,
+            sector_exposures=[
+                SectorExposure(
+                    sector="Information Technology", market_value=1000.0, weight_pct=60.0, securities_count=1
+                )
+            ],
+        ).status
+        == "ALIGNED"
+    )
+    agg_review = compute_risk_alignment(
+        "Aggressive",
+        "COMPLETE",
+        equity_weight_pct=95.0,
+        top_holding_symbol="INFY",
+        top_holding_pct=55.0,
+        sector_exposures=[
+            SectorExposure(sector="Information Technology", market_value=1000.0, weight_pct=70.0, securities_count=1)
+        ],
+    )
+    assert agg_review.status == "REVIEW"
+    assert len(agg_review.reasons) == 2
