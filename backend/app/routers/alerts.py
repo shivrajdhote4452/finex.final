@@ -412,9 +412,55 @@ async def evaluate_user_alerts(
             "observation_date": q.observed_at.isoformat() if q.observed_at else None,
         }
 
+    from backend.app.config import get_settings
+    from backend.app.domain.paper_trading_service import PaperTradingEngine
+    from backend.app.domain.portfolio_intelligence_service import PortfolioIntelligenceService
+    from backend.app.domain.user_store import user_store
+
+    paper_engine = PaperTradingEngine()
+    summary = await paper_engine.get_portfolio_summary_db(user_id, db=db)
+    holdings = summary.get("positions", [])
+    cash = float(summary.get("cash_balance", 0.0))
+
+    pi_quotes = {
+        sym: {
+            "price": float(q.price),
+            "change_percent": float(q.change_pct) if q.change_pct is not None else 0.0,
+            "observation_date": q.observed_at.isoformat() if q.observed_at else None,
+            "source": q.source,
+            "served_from_cache": q.served_from_cache,
+            "is_delayed": q.is_delayed,
+            "is_stale": q.is_stale,
+            "data_status": q.data_status,
+        }
+        for sym, q in resolved_quotes.items()
+    }
+    profile = await user_store.get_profile_db(user_id, db=db)
+    saved_assessment = profile.risk_assessment or user_store.get_risk_assessment(user_id)
+    risk_band = (saved_assessment.get("risk_band") if isinstance(saved_assessment, dict) else None) or profile.risk_band
+
+    pi_report = PortfolioIntelligenceService().compute_intelligence(
+        holdings=holdings,
+        cash_balance=cash,
+        current_quotes=pi_quotes,
+        market_data_mode=get_settings().MARKET_DATA_MODE,
+        risk_band=risk_band,
+    )
+    held_quotes_status = [
+        {
+            "symbol": sym,
+            "trust_label": meta.trust_label,
+            "observed_at": meta.observed_at,
+            "is_stale": meta.trust_label == "UNAVAILABLE",
+        }
+        for sym, meta in pi_report.quote_metadata.items()
+    ]
+
     portfolio_metrics = {
-        "top_holding_pct": 33.33,
-        "hhi_score": 1850.0,
+        "top_holding_pct": pi_report.top_holding_pct if pi_report.top_holding_pct is not None else 0.0,
+        "hhi_score": pi_report.hhi_concentration_score if pi_report.hhi_concentration_score is not None else 0.0,
+        "risk_alignment": pi_report.risk_alignment.model_dump(mode="json") if pi_report.risk_alignment else None,
+        "held_quotes_status": held_quotes_status,
     }
 
     triggered = alerts_service.evaluate_rules(user_id, quotes, portfolio_metrics)

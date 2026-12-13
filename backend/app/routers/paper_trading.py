@@ -17,6 +17,7 @@ from typing import Optional
 from backend.app.core.envelope import create_response_envelope
 from backend.app.database import get_db
 from backend.app.dependencies import get_angel_adapter
+from backend.app.domain.alerts_service import AlertsService
 from backend.app.domain.paper_trading_service import (
     OptionOrderSubmitRequest,
     OrderSubmitRequest,
@@ -93,6 +94,7 @@ async def submit_paper_order(
     try:
         result = await engine.execute_order_db(user_id, payload, db=db)
         data = result.model_dump(mode="json")
+        AlertsService().emit_order_event_notification(user_id, data)
         for num_field in [
             "fill_price",
             "price",

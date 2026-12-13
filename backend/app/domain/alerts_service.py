@@ -72,9 +72,17 @@ class AlertsService:
             "PERCENT_CHANGE_DOWN",
             "CONCENTRATION_EXCEEDED",
             "RISK_CHANGE",
+            "RISK_MISMATCH",
+            "STALE_DATA",
+            "ORDER_EVENTS",
         }
         if payload.rule_type not in valid_types:
             raise ValueError(f"Unsupported rule type: {payload.rule_type}. Must be one of {valid_types}")
+
+        if payload.rule_type == "STALE_DATA" and (
+            payload.threshold_value < Decimal("1") or payload.threshold_value > Decimal("1440")
+        ):
+            raise ValueError("STALE_DATA threshold_value must be between 1 and 1440 minutes.")
 
         if payload.rule_type.startswith("PRICE_") and not payload.symbol:
             raise ValueError(f"Rule type {payload.rule_type} requires a target security symbol.")
@@ -217,6 +225,50 @@ class AlertsService:
                 title = f"Portfolio Concentration Shift: HHI {hhi:.0f}"
                 msg = f"Portfolio concentration score reached {hhi:.0f}, indicating an asset concentration shift."
 
+            elif rtype == "RISK_MISMATCH" and portfolio_metrics:
+                ra = portfolio_metrics.get("risk_alignment")
+                if isinstance(ra, dict) and ra.get("status") == "REVIEW":
+                    reasons = ra.get("reasons") or []
+                    band = ra.get("risk_band") or "saved"
+                    triggered = True
+                    current_val = Decimal(str(len(reasons)))
+                    title = f"Risk-Profile Alignment Review ({band})"
+                    msg = (
+                        "; ".join(str(r) for r in reasons)
+                        if reasons
+                        else f"Portfolio metrics exceed {band} thresholds."
+                    )
+
+            elif rtype == "STALE_DATA" and portfolio_metrics:
+                held_quotes = portfolio_metrics.get("held_quotes_status") or []
+                if held_quotes:
+                    stale_items: List[str] = []
+                    max_age_min = int(thresh)
+                    for hq in held_quotes:
+                        hsym = hq.get("symbol", "UNKNOWN")
+                        tlabel = hq.get("trust_label", "UNAVAILABLE")
+                        obs_raw = hq.get("observed_at")
+                        is_old = False
+                        if obs_raw:
+                            try:
+                                obs_dt = datetime.fromisoformat(str(obs_raw).replace("Z", "+00:00"))
+                                if obs_dt.tzinfo is None:
+                                    obs_dt = obs_dt.replace(tzinfo=timezone.utc)
+                                if now - obs_dt > timedelta(minutes=max_age_min):
+                                    is_old = True
+                            except ValueError:
+                                is_old = True
+                        if tlabel == "UNAVAILABLE" or hq.get("is_stale") or is_old:
+                            stale_items.append(f"{hsym} ({tlabel})")
+                    if stale_items:
+                        triggered = True
+                        current_val = Decimal(str(len(stale_items)))
+                        title = f"Market Data Freshness Alert ({len(stale_items)} symbol(s))"
+                        msg = (
+                            f"Non-live or stale quote data detected for: {', '.join(stale_items)} "
+                            f"(threshold: {max_age_min} min)."
+                        )
+
             if triggered:
                 # Dedupe key: rule_id + date + 4-hour window
                 window_bucket = now.strftime("%Y-%m-%d-%H")
@@ -275,6 +327,60 @@ class AlertsService:
                 _DELIVERY_ATTEMPTS_STORE.setdefault(notif_id, []).append(attempt)
 
         return triggered_events
+
+    def emit_order_event_notification(
+        self,
+        user_id: str,
+        order_data: Dict[str, Any],
+    ) -> Optional[Dict[str, Any]]:
+        """Emit exactly one in-app notification for a FILLED or REJECTED order when ORDER_EVENTS is enabled."""
+        status = str(order_data.get("status") or "").upper()
+        if status not in ("FILLED", "REJECTED"):
+            return None
+
+        order_id = str(order_data.get("order_id") or order_data.get("id") or "")
+        if not order_id:
+            return None
+
+        active_rules = [
+            r for r in self.get_user_rules(user_id, active_only=True) if r.get("rule_type") == "ORDER_EVENTS"
+        ]
+        if not active_rules:
+            return None
+
+        dedupe_key = f"order_event:{user_id}:{order_id}"
+        if any(n.get("dedupe_key") == dedupe_key for n in _NOTIFICATIONS_STORE.values()):
+            return None
+
+        symbol = str(order_data.get("symbol") or "").upper()
+        side = str(order_data.get("side") or "").upper()
+        qty = order_data.get("quantity")
+        if status == "FILLED":
+            fill_price = order_data.get("fill_price")
+            price_str = f" at ₹{float(fill_price):,.2f}" if fill_price is not None else ""
+            title = f"Order Filled: {side} {qty} {symbol}"
+            body = f"Simulated order {order_id}: {side} {qty} {symbol} — FILLED{price_str}."
+        else:
+            reason = order_data.get("rejection_reason") or order_data.get("reason") or "Order rejected"
+            title = f"Order Rejected: {side} {qty} {symbol}"
+            body = f"Simulated order {order_id}: {side} {qty} {symbol} — REJECTED ({reason})."
+
+        now = datetime.now(timezone.utc)
+        notif_id = f"notif-{uuid.uuid4().hex[:12]}"
+        notif = {
+            "id": notif_id,
+            "user_id": user_id,
+            "alert_event_id": None,
+            "category": "ORDER_EVENT",
+            "title": title,
+            "body": body,
+            "dedupe_key": dedupe_key,
+            "is_read": False,
+            "read_at": None,
+            "created_at": now.isoformat(),
+        }
+        _NOTIFICATIONS_STORE[notif_id] = notif
+        return notif
 
     def get_user_notifications(self, user_id: str, unread_only: bool = False) -> List[Dict[str, Any]]:
         """CH-09: Retrieve in-app notifications for authenticated user."""

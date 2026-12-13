@@ -1610,8 +1610,8 @@ class ApiClient {
     },
 
     createRule: async (payload: {
-      rule_type: 'PRICE_ABOVE' | 'PRICE_BELOW';
-      symbol: string;
+      rule_type: 'PRICE_ABOVE' | 'PRICE_BELOW' | 'RISK_MISMATCH' | 'STALE_DATA' | 'ORDER_EVENTS';
+      symbol?: string;
       comparison_operator: '>=' | '<=' | '>' | '<';
       threshold_value: number;
       threshold_unit?: string;
