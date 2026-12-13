@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiClient } from '../api/client';
+import { EducationalAlertsSection } from '../components/alerts/EducationalAlertsSection';
 import { useFinancial } from '../context/FinancialContext';
 import { useToast } from '../context/ToastContext';
 
@@ -394,6 +395,8 @@ export const AlertsScreen: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <EducationalAlertsSection rules={rules} onRefresh={loadRules} />
     </div>
   );
 };
