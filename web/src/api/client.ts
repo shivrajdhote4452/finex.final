@@ -5,6 +5,70 @@
  * Conforms to the FinEx OpenAPI contract and response envelope specification.
  */
 
+export type LessonStatus = 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+
+export interface LearningLessonSummary {
+  id: string;
+  module_id: string;
+  title: string;
+  summary: string;
+  estimated_minutes: number;
+  status: LessonStatus;
+  quiz_best_score_pct: number | null;
+  quiz_attempts: number;
+}
+
+export interface LearningModule {
+  id: string;
+  title: string;
+  description: string;
+  order: number;
+  lessons: LearningLessonSummary[];
+}
+
+export interface LearningPathResponse {
+  curriculum_version: string;
+  modules: LearningModule[];
+  completed_count: number;
+  total_count: number;
+  progress_pct: number;
+  next_recommended_lesson_id: string | null;
+}
+
+export interface LearningQuizQuestion {
+  question: string;
+  options: string[];
+}
+
+export interface LearningLessonDetail {
+  id: string;
+  module_id: string;
+  title: string;
+  summary: string;
+  body: string;
+  estimated_minutes: number;
+  status: LessonStatus;
+  quiz_best_score_pct: number | null;
+  quiz_attempts: number;
+  quiz: LearningQuizQuestion[];
+}
+
+export interface QuizQuestionResult {
+  question_index: number;
+  correct: boolean;
+  explanation: string;
+}
+
+export interface QuizSubmissionResponse {
+  lesson_id: string;
+  score_pct: number;
+  passed: boolean;
+  status: LessonStatus;
+  quiz_best_score_pct: number | null;
+  quiz_attempts: number;
+  results: QuizQuestionResult[];
+}
+
 export type AnalyticsDataStatus = 'COMPLETE' | 'NO_TRADES' | 'NO_CLOSED_POSITIONS';
 
 export interface MostTradedItem {
@@ -1221,6 +1285,27 @@ class ApiClient {
       }>('/backtester/run', {
         method: 'POST',
         body: JSON.stringify(payload),
+      });
+    },
+  };
+
+  public learning = {
+    getPath: async () => {
+      return this.request<LearningPathResponse>('/learning/path');
+    },
+    getLesson: async (lessonId: string) => {
+      return this.request<LearningLessonDetail>(`/learning/lessons/${encodeURIComponent(lessonId)}`);
+    },
+    startLesson: async (lessonId: string) => {
+      return this.request<{ lesson_id: string; status: LessonStatus }>(
+        `/learning/lessons/${encodeURIComponent(lessonId)}/start`,
+        { method: 'POST' },
+      );
+    },
+    submitQuiz: async (lessonId: string, answers: number[]) => {
+      return this.request<QuizSubmissionResponse>(`/learning/lessons/${encodeURIComponent(lessonId)}/quiz`, {
+        method: 'POST',
+        body: JSON.stringify({ answers }),
       });
     },
   };

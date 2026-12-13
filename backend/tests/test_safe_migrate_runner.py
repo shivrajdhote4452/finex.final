@@ -96,7 +96,7 @@ async def test_safe_migrate_runner_full_lifecycle_on_isolated_postgresql():
         async with engine_verify.connect() as conn:
             # Verify revision persisted
             active_rev = await conn.scalar(sa.text("SELECT version_num FROM alembic_version;"))
-            assert active_rev == "c3d4e5f6a7b8"
+            assert active_rev == "d4e5f6a7b8c9"
 
             # Verify table persisted and queryable
             count_errors = await conn.scalar(sa.text("SELECT count(*) FROM error_events;"))
@@ -161,7 +161,7 @@ async def test_safe_migrate_runner_full_lifecycle_on_isolated_postgresql():
         engine_check_after_abort = create_async_engine(db_url)
         async with engine_check_after_abort.connect() as conn:
             rev_after_abort = await conn.scalar(sa.text("SELECT version_num FROM alembic_version;"))
-            assert rev_after_abort == "c3d4e5f6a7b8", "Revision should not have changed after timeout abort"
+            assert rev_after_abort == "d4e5f6a7b8c9", "Revision should not have changed after timeout abort"
         await engine_check_after_abort.dispose()
 
         # ---------------------------------------------------------------------

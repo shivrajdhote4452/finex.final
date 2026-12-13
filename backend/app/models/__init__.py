@@ -33,6 +33,7 @@ from backend.app.models.goals import (
     GoalProjection,
 )
 from backend.app.models.journal import TradeJournalEntry  # noqa: F401
+from backend.app.models.learning import LearningProgress  # noqa: F401
 from backend.app.models.market import (
     MarketPriceHistory,
     MarketQuote,
