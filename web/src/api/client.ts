@@ -5,6 +5,84 @@
  * Conforms to the FinEx OpenAPI contract and response envelope specification.
  */
 
+export type QuoteTrustLabel =
+  | 'LIVE'
+  | 'CACHED'
+  | 'HISTORICAL_REPLAY'
+  | 'END_OF_DAY'
+  | 'UNAVAILABLE';
+
+export type PortfolioDataStatus = 'COMPLETE' | 'EMPTY' | 'PARTIAL_UNAVAILABLE';
+
+export type RiskAlignmentStatus = 'ALIGNED' | 'REVIEW' | 'NO_ASSESSMENT' | 'UNAVAILABLE';
+
+export interface QuoteMetadataItem {
+  source: string | null;
+  observed_at: string | null;
+  sector: string | null;
+  trust_label: QuoteTrustLabel;
+}
+
+export interface SectorExposureItem {
+  sector: string;
+  market_value: number;
+  weight_pct: number;
+  securities_count: number;
+}
+
+export interface ContributorItem {
+  symbol: string;
+  unrealized_pnl: number;
+  unrealized_pnl_pct: number;
+  contribution_weight_pct: number;
+}
+
+export interface ScenarioShockResult {
+  scenario_name: string;
+  target_sector: string;
+  shock_pct: number;
+  baseline_portfolio_value: number;
+  estimated_rupee_impact: number;
+  post_shock_portfolio_value: number;
+  is_hypothetical: boolean;
+  disclaimer: string;
+}
+
+export interface RiskAlignmentResult {
+  risk_band: string | null;
+  status: RiskAlignmentStatus;
+  reasons: string[];
+}
+
+export interface PortfolioIntelligenceReport {
+  snapshot_date: string;
+  generated_at: string;
+  data_status: PortfolioDataStatus;
+  active_positions_count: number;
+  priced_positions_count: number;
+  unpriced_symbols: string[];
+  quote_metadata: Record<string, QuoteMetadataItem>;
+  total_portfolio_value: number | null;
+  cash_balance: number;
+  equity_market_value: number | null;
+  cash_weight_pct: number | null;
+  equity_weight_pct: number | null;
+  sector_exposures: SectorExposureItem[] | null;
+  sector_data_complete: boolean;
+  hhi_concentration_score: number | null;
+  top_holding_symbol: string | null;
+  top_holding_pct: number | null;
+  top_3_concentration_pct: number | null;
+  diversification_score: number | null;
+  top_contributors: ContributorItem[];
+  top_detractors: ContributorItem[];
+  scenario_shock_15pct_it: ScenarioShockResult | null;
+  risk_alignment: RiskAlignmentResult | null;
+  is_complete: boolean;
+  missing_data_fields: string[];
+  statutory_disclaimer: string;
+}
+
 export const getApiBaseUrl = (): string => {
   const envUrl = (
     (import.meta as any).env?.VITE_API_BASE_URL ||
@@ -1076,6 +1154,12 @@ class ApiClient {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    },
+  };
+
+  public portfolioIntelligence = {
+    getReport: async () => {
+      return this.request<PortfolioIntelligenceReport>('/portfolio-intelligence');
     },
   };
 

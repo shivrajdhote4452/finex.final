@@ -33,6 +33,66 @@ SECTOR_TAXONOMY: Dict[str, str] = {
 
 QuoteTrustLabel = Literal["LIVE", "CACHED", "HISTORICAL_REPLAY", "END_OF_DAY", "UNAVAILABLE"]
 PortfolioDataStatus = Literal["COMPLETE", "EMPTY", "PARTIAL_UNAVAILABLE"]
+RiskAlignmentStatus = Literal["ALIGNED", "REVIEW", "NO_ASSESSMENT", "UNAVAILABLE"]
+
+
+class RiskAlignmentResult(BaseModel):
+    risk_band: Optional[str] = None
+    status: RiskAlignmentStatus
+    reasons: List[str] = Field(default_factory=list)
+
+
+# Illustrative educational heuristics for portfolio-vs-risk-band alignment.
+# These are learning indicators only, not suitability verdicts or buy/sell instructions.
+_RISK_BAND_THRESHOLDS: Dict[str, Dict[str, float]] = {
+    "Conservative": {"equity_max": 60.0, "top_holding_max": 25.0, "sector_max": 40.0},
+    "Moderate": {"equity_max": 85.0, "top_holding_max": 35.0, "sector_max": 50.0},
+    "Aggressive": {"top_holding_max": 50.0, "sector_max": 65.0},
+}
+
+
+def compute_risk_alignment(
+    risk_band: Optional[str],
+    data_status: PortfolioDataStatus,
+    equity_weight_pct: Optional[float] = None,
+    top_holding_symbol: Optional[str] = None,
+    top_holding_pct: Optional[float] = None,
+    sector_exposures: Optional[List["SectorExposure"]] = None,
+) -> RiskAlignmentResult:
+    """Compute illustrative educational risk-band alignment from portfolio metrics."""
+    normalized_band = risk_band.strip().title() if isinstance(risk_band, str) and risk_band.strip() else None
+    if not normalized_band or normalized_band not in _RISK_BAND_THRESHOLDS:
+        return RiskAlignmentResult(risk_band=None, status="NO_ASSESSMENT", reasons=[])
+
+    if data_status in ("EMPTY", "PARTIAL_UNAVAILABLE"):
+        return RiskAlignmentResult(risk_band=normalized_band, status="UNAVAILABLE", reasons=[])
+
+    limits = _RISK_BAND_THRESHOLDS[normalized_band]
+    reasons: List[str] = []
+
+    if "equity_max" in limits and equity_weight_pct is not None and equity_weight_pct > limits["equity_max"]:
+        reasons.append(
+            f"Equity allocation is {equity_weight_pct:.1f}% (above {limits['equity_max']:.0f}% illustrative "
+            f"threshold for {normalized_band} — worth reviewing while learning)."
+        )
+
+    if top_holding_pct is not None and top_holding_pct > limits["top_holding_max"]:
+        sym_label = top_holding_symbol or "Top holding"
+        reasons.append(
+            f"{sym_label} is {top_holding_pct:.1f}% of the portfolio (above {limits['top_holding_max']:.0f}% "
+            f"illustrative threshold for {normalized_band} — worth reviewing while learning)."
+        )
+
+    for sec in sector_exposures or []:
+        if sec.weight_pct > limits["sector_max"]:
+            reasons.append(
+                f"{sec.sector} exposure is {sec.weight_pct:.1f}% (above {limits['sector_max']:.0f}% "
+                f"illustrative threshold for {normalized_band} — worth reviewing while learning)."
+            )
+
+    if reasons:
+        return RiskAlignmentResult(risk_band=normalized_band, status="REVIEW", reasons=reasons)
+    return RiskAlignmentResult(risk_band=normalized_band, status="ALIGNED", reasons=[])
 
 
 def derive_quote_trust_label(
@@ -143,6 +203,7 @@ class PortfolioIntelligenceReport(BaseModel):
     top_contributors: List[ContributorItem] = Field(default_factory=list)
     top_detractors: List[ContributorItem] = Field(default_factory=list)
     scenario_shock_15pct_it: Optional[ScenarioShockResult] = None
+    risk_alignment: Optional[RiskAlignmentResult] = None
     is_complete: bool = True
     missing_data_fields: List[str] = Field(default_factory=list)
     statutory_disclaimer: str
@@ -167,6 +228,7 @@ class PortfolioIntelligenceService:
         simulated_sector_shock: str = "Information Technology",
         shock_percentage: float = -15.0,
         market_data_mode: str = "",
+        risk_band: Optional[str] = None,
     ) -> PortfolioIntelligenceReport:
         now_utc = datetime.now(timezone.utc)
         resolved_snapshot_date = snapshot_date or now_utc.date().isoformat()
@@ -202,6 +264,7 @@ class PortfolioIntelligenceService:
                 top_contributors=[],
                 top_detractors=[],
                 scenario_shock_15pct_it=None,
+                risk_alignment=compute_risk_alignment(risk_band=risk_band, data_status="EMPTY"),
                 is_complete=True,
                 missing_data_fields=[],
                 statutory_disclaimer=STATUTORY_INTELLIGENCE_DISCLAIMER,
@@ -311,6 +374,7 @@ class PortfolioIntelligenceService:
                 top_contributors=[],
                 top_detractors=[],
                 scenario_shock_15pct_it=None,
+                risk_alignment=compute_risk_alignment(risk_band=risk_band, data_status="PARTIAL_UNAVAILABLE"),
                 is_complete=False,
                 missing_data_fields=missing_data,
                 statutory_disclaimer=STATUTORY_INTELLIGENCE_DISCLAIMER,
@@ -440,6 +504,14 @@ class PortfolioIntelligenceService:
             top_contributors=top_contributors,
             top_detractors=top_detractors,
             scenario_shock_15pct_it=scenario,
+            risk_alignment=compute_risk_alignment(
+                risk_band=risk_band,
+                data_status="COMPLETE",
+                equity_weight_pct=equity_pct,
+                top_holding_symbol=top_sym,
+                top_holding_pct=top_pct,
+                sector_exposures=sector_exposures,
+            ),
             is_complete=True,
             missing_data_fields=[],
             statutory_disclaimer=STATUTORY_INTELLIGENCE_DISCLAIMER,

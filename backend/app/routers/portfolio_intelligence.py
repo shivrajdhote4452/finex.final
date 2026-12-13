@@ -21,6 +21,7 @@ from backend.app.domain.portfolio_intelligence_service import (
     SECTOR_TAXONOMY,
     PortfolioIntelligenceService,
 )
+from backend.app.domain.user_store import user_store
 from backend.app.routers.auth import extract_authenticated_user_id, get_current_user_id
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator
@@ -97,12 +98,17 @@ async def get_portfolio_intelligence(
     quotes = _build_quotes_payload(resolved_quotes)
     market_data_mode = get_settings().MARKET_DATA_MODE
 
+    profile = await user_store.get_profile_db(user_id, db=db)
+    saved_assessment = profile.risk_assessment or user_store.get_risk_assessment(user_id)
+    risk_band = (saved_assessment.get("risk_band") if isinstance(saved_assessment, dict) else None) or profile.risk_band
+
     report = intelligence_service.compute_intelligence(
         holdings=holdings,
         cash_balance=cash,
         current_quotes=quotes,
         simulated_sector_shock="Information Technology",
         market_data_mode=market_data_mode,
+        risk_band=risk_band,
     )
 
     return create_response_envelope(data=report.model_dump(mode="json"), correlation_id=cid)

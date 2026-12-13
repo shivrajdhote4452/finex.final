@@ -3,6 +3,7 @@ import { useFinancial } from '../context/FinancialContext';
 import { NavigationTab } from '../components/layout/AppShell';
 import { RecentTransactions } from '../components/trading/RecentTransactions';
 import { CardSkeleton, TableSkeleton } from '../components/common/Skeleton';
+import { PortfolioHealthPanel } from '../components/portfolio/PortfolioHealthPanel';
 import { apiClient, OptionPositionItem } from '../api/client';
 import { computeBenchmarkComparison } from '../domain/portfolioBenchmark';
 import { useToast } from '../context/ToastContext';
@@ -1005,6 +1006,8 @@ export const PortfolioScreen: React.FC<PortfolioScreenProps> = ({ onNavigate }) 
           </div>
         </div>
       )}
+
+      <PortfolioHealthPanel onNavigateToOnboarding={() => onNavigate('settings')} />
     </div>
   );
 };
