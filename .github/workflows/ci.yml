@@ -105,3 +105,27 @@ jobs:
       - name: Run TypeScript Verification & Vite Production Build
         working-directory: ./web
         run: npm run build
+
+  mobile-flutter:
+    name: Mobile Flutter Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install mobile dependencies
+        run: flutter pub get
+
+      - name: Analyze mobile Dart code
+        run: flutter analyze
+
+      - name: Run mobile tests
+        run: flutter test

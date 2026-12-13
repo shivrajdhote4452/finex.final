@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import '../models/portfolio_intelligence.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -985,6 +986,22 @@ class ApiClient {
     }
     throw ApiException(
       _extractErrorMessage(response, 'Failed to execute proposal'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<PortfolioIntelligenceReport> getPortfolioIntelligence() async {
+    final url = Uri.parse('$baseUrl/portfolio-intelligence');
+    final response = await _httpClient.get(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return PortfolioIntelligenceReport.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to load portfolio intelligence'),
       statusCode: response.statusCode,
     );
   }
