@@ -5,6 +5,8 @@ Author: Shivraj Dhote
 Date: 16 October 2026
 """
 
+import uuid
+
 import pytest
 from ai.evaluation.evaluate_sprint6 import run_sprint6_evaluations
 from backend.app.domain.alerts_service import (
@@ -237,7 +239,7 @@ async def test_deterministic_portfolio_intelligence(app, auth_headers):
                     "side": "BUY",
                     "quantity": qty,
                     "order_type": "MARKET",
-                    "idempotency_key": f"test-pi-{sym}-{qty}",
+                    "idempotency_key": f"test-pi-{sym}-{qty}-{uuid.uuid4().hex[:8]}",
                 },
                 headers=auth_headers,
             )
@@ -284,7 +286,7 @@ async def test_custom_scenario_stress_test(app, auth_headers):
                 "side": "BUY",
                 "quantity": 5,
                 "order_type": "MARKET",
-                "idempotency_key": "test-pi-scenario-rel-5",
+                "idempotency_key": f"test-pi-scenario-rel-5-{uuid.uuid4().hex[:8]}",
             },
             headers=auth_headers,
         )
@@ -419,7 +421,7 @@ async def test_alerts_and_portfolios_use_live_quotes_outside_testing_and_reject_
                         "side": "BUY",
                         "quantity": 2,
                         "order_type": "MARKET",
-                        "idempotency_key": "test-pi-live-rel-2",
+                        "idempotency_key": f"test-pi-live-rel-2-{uuid.uuid4().hex[:8]}",
                     },
                     headers=auth_headers,
                 )

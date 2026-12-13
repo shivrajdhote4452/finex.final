@@ -41,25 +41,33 @@ def derive_quote_trust_label(
 ) -> QuoteTrustLabel:
     """Derive a conservative quote trust label from quote metadata and MARKET_DATA_MODE.
 
-    Mapping rules:
-    - Missing quote, missing price, is_stale=True, or data_status='stale' -> UNAVAILABLE
-    - served_from_cache=True -> CACHED (never labeled LIVE)
-    - MARKET_DATA_MODE or source indicates historical replay / baseline snapshot -> HISTORICAL_REPLAY
-    - source or data_status indicates end-of-day -> END_OF_DAY
-    - Only when not cached, not stale, not delayed, and data_status='live' (or mode is LIVE/INDIA_LIVE
-      with a non-fixture source) -> LIVE
-    - Otherwise -> UNAVAILABLE
+    Precedence:
+    1. Missing quote, missing/non-positive/non-finite price, is_stale=True, or
+       data_status='stale' (case-insensitive) -> UNAVAILABLE
+    2. HISTORICAL_REPLAY (mode or source indicates replay/historical/baseline_snapshot)
+       -> HISTORICAL_REPLAY (even when served_from_cache=True)
+    3. END_OF_DAY (source or data_status indicates eod/end_of_day)
+       -> END_OF_DAY (even when served_from_cache=True)
+    4. served_from_cache=True -> CACHED (never labeled LIVE)
+    5. Non-delayed, data_status in {'fresh', 'live'}, mode in {'INDIAN_LIVE_DATA', 'US_ALPACA_PAPER'},
+       and non-fixture source -> LIVE
+    6. Otherwise -> UNAVAILABLE
     """
     if not quote or quote.get("price") is None:
         return "UNAVAILABLE"
-    if quote.get("is_stale") or quote.get("data_status") == "stale":
+    try:
+        price_val = float(quote["price"])
+    except (TypeError, ValueError):
         return "UNAVAILABLE"
-    if quote.get("served_from_cache"):
-        return "CACHED"
+    if not math.isfinite(price_val) or price_val <= 0.0:
+        return "UNAVAILABLE"
 
-    mode_upper = (market_data_mode or "").upper()
-    source_lower = str(quote.get("source") or "").lower()
-    status_lower = str(quote.get("data_status") or "").lower()
+    status_lower = str(quote.get("data_status") or "").strip().lower()
+    if quote.get("is_stale") or status_lower == "stale":
+        return "UNAVAILABLE"
+
+    mode_upper = (market_data_mode or "").strip().upper()
+    source_lower = str(quote.get("source") or "").strip().lower()
 
     if "HISTORICAL_REPLAY" in mode_upper or "REPLAY" in mode_upper:
         return "HISTORICAL_REPLAY"
@@ -67,9 +75,12 @@ def derive_quote_trust_label(
         return "HISTORICAL_REPLAY"
     if "eod" in source_lower or "end_of_day" in source_lower or status_lower == "eod":
         return "END_OF_DAY"
+    if quote.get("served_from_cache"):
+        return "CACHED"
     if (
         not quote.get("is_delayed")
-        and (status_lower == "live" or mode_upper in {"LIVE", "INDIA_LIVE"})
+        and status_lower in {"fresh", "live"}
+        and mode_upper in {"INDIAN_LIVE_DATA", "US_ALPACA_PAPER"}
         and source_lower
         and "fixture" not in source_lower
     ):
@@ -80,6 +91,7 @@ def derive_quote_trust_label(
 class QuoteMetadataItem(BaseModel):
     source: Optional[str] = None
     observed_at: Optional[str] = None
+    sector: Optional[str] = None
     trust_label: QuoteTrustLabel
 
 
@@ -208,21 +220,42 @@ class PortfolioIntelligenceService:
             avg_price = float(h.get("average_buy_price", h.get("avg_price", 0.0)))
             quote = current_quotes.get(sym)
             trust_label = derive_quote_trust_label(quote, market_data_mode=market_data_mode)
+            sector = SECTOR_TAXONOMY.get(sym)
+            if sector is None:
+                sector_data_complete = False
+
+            observed_at_val = None
+            if quote:
+                raw_obs = quote.get("observed_at") or quote.get("observation_date")
+                observed_at_val = str(raw_obs) if raw_obs is not None else None
 
             quote_metadata[sym] = QuoteMetadataItem(
                 source=quote.get("source") if quote else None,
-                observed_at=quote.get("observation_date") if quote else None,
+                observed_at=observed_at_val,
+                sector=sector,
                 trust_label=trust_label,
             )
 
-            if not quote or "price" not in quote or quote.get("price") is None:
+            raw_price = quote.get("price") if quote else None
+            parsed_price: Optional[float] = None
+            if raw_price is not None:
+                try:
+                    candidate = float(raw_price)
+                    if math.isfinite(candidate) and candidate > 0.0:
+                        parsed_price = candidate
+                except (TypeError, ValueError):
+                    parsed_price = None
+
+            status_lower = str(quote.get("data_status") or "").strip().lower() if quote else ""
+
+            if not quote or parsed_price is None:
                 missing_data.append(f"Missing quote for {sym}")
                 unpriced_symbols.append(sym)
                 cur_price = None
                 mkt_val = None
                 pnl = None
                 pnl_pct = None
-            elif quote.get("is_stale") or quote.get("data_status") == "stale":
+            elif quote.get("is_stale") or status_lower == "stale":
                 missing_data.append(f"Stale quote for {sym}")
                 unpriced_symbols.append(sym)
                 cur_price = None
@@ -230,16 +263,12 @@ class PortfolioIntelligenceService:
                 pnl = None
                 pnl_pct = None
             else:
-                cur_price = float(quote["price"])
+                cur_price = parsed_price
                 mkt_val = cur_price * qty
                 cost = avg_price * qty
                 pnl = mkt_val - cost
                 pnl_pct = ((cur_price - avg_price) / avg_price * 100.0) if avg_price > 0 else 0.0
                 equity_value += mkt_val
-
-            sector = SECTOR_TAXONOMY.get(sym)
-            if sector is None:
-                sector_data_complete = False
 
             enriched_holdings.append(
                 {

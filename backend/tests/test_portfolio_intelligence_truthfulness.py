@@ -24,46 +24,69 @@ def _headers_for(user_id: str, email: str, name: str) -> dict:
 
 
 def test_derive_quote_trust_label_mappings():
-    assert derive_quote_trust_label(None, "LIVE") == "UNAVAILABLE"
-    assert derive_quote_trust_label({"price": None}, "LIVE") == "UNAVAILABLE"
-    assert derive_quote_trust_label({"price": 100.0, "is_stale": True}, "LIVE") == "UNAVAILABLE"
-    assert derive_quote_trust_label({"price": 100.0, "data_status": "stale"}, "LIVE") == "UNAVAILABLE"
+    assert derive_quote_trust_label(None, "INDIAN_LIVE_DATA") == "UNAVAILABLE"
+    assert derive_quote_trust_label({"price": None}, "INDIAN_LIVE_DATA") == "UNAVAILABLE"
+    assert derive_quote_trust_label({"price": 0.0}, "INDIAN_LIVE_DATA") == "UNAVAILABLE"
+    assert derive_quote_trust_label({"price": -5.0}, "INDIAN_LIVE_DATA") == "UNAVAILABLE"
+    assert derive_quote_trust_label({"price": float("nan")}, "INDIAN_LIVE_DATA") == "UNAVAILABLE"
+    assert derive_quote_trust_label({"price": 100.0, "is_stale": True}, "INDIAN_LIVE_DATA") == "UNAVAILABLE"
+    assert derive_quote_trust_label({"price": 100.0, "data_status": "STALE"}, "INDIAN_LIVE_DATA") == "UNAVAILABLE"
+
+    # Cached + replay -> HISTORICAL_REPLAY (precedence over served_from_cache)
     assert (
         derive_quote_trust_label(
-            {"price": 100.0, "served_from_cache": True, "data_status": "live", "source": "angel_one"},
-            "LIVE",
-        )
-        == "CACHED"
-    )
-    assert (
-        derive_quote_trust_label(
-            {"price": 100.0, "served_from_cache": False, "source": "yahoo_finance_public_v8"},
+            {"price": 100.0, "served_from_cache": True, "source": "yahoo_finance_public_v8"},
             "INDIA_HISTORICAL_REPLAY",
         )
         == "HISTORICAL_REPLAY"
     )
+    # Cached + EOD -> END_OF_DAY (precedence over served_from_cache)
     assert (
         derive_quote_trust_label(
-            {"price": 100.0, "served_from_cache": False, "source": "nse_eod_feed", "data_status": "eod"},
-            "LIVE",
+            {"price": 100.0, "served_from_cache": True, "source": "nse_eod_feed", "data_status": "eod"},
+            "INDIAN_LIVE_DATA",
         )
         == "END_OF_DAY"
     )
+    # Cached + live mode (non-replay, non-EOD) -> CACHED
+    assert (
+        derive_quote_trust_label(
+            {"price": 100.0, "served_from_cache": True, "data_status": "fresh", "source": "angel_one_smartapi"},
+            "INDIAN_LIVE_DATA",
+        )
+        == "CACHED"
+    )
+    # Angel-like live quote + INDIAN_LIVE_DATA -> LIVE
     assert (
         derive_quote_trust_label(
             {
-                "price": 100.0,
+                "price": 2500.0,
+                "served_from_cache": False,
+                "is_delayed": False,
+                "is_stale": False,
+                "data_status": "fresh",
+                "source": "angel_one_smartapi",
+            },
+            "INDIAN_LIVE_DATA",
+        )
+        == "LIVE"
+    )
+    # US_ALPACA_PAPER live quote -> LIVE
+    assert (
+        derive_quote_trust_label(
+            {
+                "price": 180.0,
                 "served_from_cache": False,
                 "is_delayed": False,
                 "is_stale": False,
                 "data_status": "live",
-                "source": "angel_one_ws",
+                "source": "alpaca_paper",
             },
-            "INDIA_LIVE",
+            "US_ALPACA_PAPER",
         )
         == "LIVE"
     )
-    # Delayed quote cannot be proven LIVE
+    # Delayed non-cached quote cannot be proven LIVE -> UNAVAILABLE
     assert (
         derive_quote_trust_label(
             {
@@ -74,7 +97,7 @@ def test_derive_quote_trust_label_mappings():
                 "data_status": "delayed",
                 "source": "yahoo_finance_public_v8",
             },
-            "LIVE",
+            "INDIAN_LIVE_DATA",
         )
         == "UNAVAILABLE"
     )
@@ -83,28 +106,60 @@ def test_derive_quote_trust_label_mappings():
 def test_service_unknown_sector_and_actual_date():
     svc = PortfolioIntelligenceService()
     report = svc.compute_intelligence(
-        holdings=[{"symbol": "ZOMATO", "quantity": 10, "avg_price": 100.0}],
+        holdings=[
+            {"symbol": "RELIANCE", "quantity": 2, "avg_price": 2400.0},
+            {"symbol": "ZOMATO", "quantity": 10, "avg_price": 100.0},
+        ],
         cash_balance=5000.0,
         current_quotes={
-            "ZOMATO": {
-                "price": 120.0,
-                "source": "test_feed",
-                "observation_date": "2026-12-13T10:00:00+00:00",
+            "RELIANCE": {
+                "price": 2500.0,
+                "source": "angel_one_smartapi",
+                "observed_at": "2026-12-13T10:00:00+00:00",
                 "served_from_cache": False,
                 "is_delayed": False,
                 "is_stale": False,
-                "data_status": "live",
-            }
+                "data_status": "fresh",
+            },
+            "ZOMATO": {
+                "price": 120.0,
+                "source": "angel_one_smartapi",
+                "observed_at": "2026-12-13T10:00:00+00:00",
+                "served_from_cache": False,
+                "is_delayed": False,
+                "is_stale": False,
+                "data_status": "fresh",
+            },
         },
-        market_data_mode="INDIA_LIVE",
+        market_data_mode="INDIAN_LIVE_DATA",
     )
     today_str = datetime.now(timezone.utc).date().isoformat()
     assert report.snapshot_date == today_str
     assert report.snapshot_date != "2026-10-16" or today_str == "2026-10-16"
     assert report.generated_at.tzinfo is not None
     assert report.sector_data_complete is False
-    assert report.sector_exposures == []
+    assert [s.sector for s in (report.sector_exposures or [])] == ["Energy & Petrochemicals"]
+    assert report.quote_metadata["RELIANCE"].sector == "Energy & Petrochemicals"
+    assert report.quote_metadata["RELIANCE"].trust_label == "LIVE"
+    assert report.quote_metadata["RELIANCE"].observed_at == "2026-12-13T10:00:00+00:00"
+    assert report.quote_metadata["ZOMATO"].sector is None
     assert report.quote_metadata["ZOMATO"].trust_label == "LIVE"
+
+
+def test_service_non_positive_and_non_finite_prices_are_unpriced():
+    svc = PortfolioIntelligenceService()
+    for bad_price in (0.0, -10.0, float("nan"), float("inf")):
+        report = svc.compute_intelligence(
+            holdings=[{"symbol": "RELIANCE", "quantity": 5, "avg_price": 2400.0}],
+            cash_balance=1000.0,
+            current_quotes={"RELIANCE": {"price": bad_price, "source": "test_feed", "data_status": "fresh"}},
+            market_data_mode="INDIAN_LIVE_DATA",
+        )
+        assert report.data_status == "PARTIAL_UNAVAILABLE"
+        assert report.unpriced_symbols == ["RELIANCE"]
+        assert report.equity_market_value is None
+        assert report.total_portfolio_value is None
+        assert report.quote_metadata["RELIANCE"].trust_label == "UNAVAILABLE"
 
 
 def test_service_partial_unavailable_makes_dependent_totals_null():
