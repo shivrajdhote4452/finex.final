@@ -7,11 +7,13 @@ Date: 16 October 2026
 Coordinates:
 1. Deterministic portfolio analytics: allocation, sector exposure, HHI concentration, diversification score.
 2. Top contributors and detractors derived strictly from verified quotes and cost bases.
-3. Scenario stress testing: e.g. hypothetical 15% sector shock with clear disclosure.
-4. Missing data defense: missing quotes produce explicit 'UNAVAILABLE' values, never hallucinated.
+3. Scenario stress testing: hypothetical sector shock with clear disclosure.
+4. Missing data defense: missing or stale quotes produce explicit PARTIAL_UNAVAILABLE status, never zero-valued totals.
 """
 
-from typing import Any, Dict, List, Optional
+import math
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Literal, Optional
 
 from pydantic import BaseModel, Field
 
@@ -28,6 +30,57 @@ SECTOR_TAXONOMY: Dict[str, str] = {
     "KOTAKBANK": "Financial Services",
     "LT": "Construction & Infrastructure",
 }
+
+QuoteTrustLabel = Literal["LIVE", "CACHED", "HISTORICAL_REPLAY", "END_OF_DAY", "UNAVAILABLE"]
+PortfolioDataStatus = Literal["COMPLETE", "EMPTY", "PARTIAL_UNAVAILABLE"]
+
+
+def derive_quote_trust_label(
+    quote: Optional[Dict[str, Any]],
+    market_data_mode: str = "",
+) -> QuoteTrustLabel:
+    """Derive a conservative quote trust label from quote metadata and MARKET_DATA_MODE.
+
+    Mapping rules:
+    - Missing quote, missing price, is_stale=True, or data_status='stale' -> UNAVAILABLE
+    - served_from_cache=True -> CACHED (never labeled LIVE)
+    - MARKET_DATA_MODE or source indicates historical replay / baseline snapshot -> HISTORICAL_REPLAY
+    - source or data_status indicates end-of-day -> END_OF_DAY
+    - Only when not cached, not stale, not delayed, and data_status='live' (or mode is LIVE/INDIA_LIVE
+      with a non-fixture source) -> LIVE
+    - Otherwise -> UNAVAILABLE
+    """
+    if not quote or quote.get("price") is None:
+        return "UNAVAILABLE"
+    if quote.get("is_stale") or quote.get("data_status") == "stale":
+        return "UNAVAILABLE"
+    if quote.get("served_from_cache"):
+        return "CACHED"
+
+    mode_upper = (market_data_mode or "").upper()
+    source_lower = str(quote.get("source") or "").lower()
+    status_lower = str(quote.get("data_status") or "").lower()
+
+    if "HISTORICAL_REPLAY" in mode_upper or "REPLAY" in mode_upper:
+        return "HISTORICAL_REPLAY"
+    if "replay" in source_lower or "historical" in source_lower or "baseline_snapshot" in source_lower:
+        return "HISTORICAL_REPLAY"
+    if "eod" in source_lower or "end_of_day" in source_lower or status_lower == "eod":
+        return "END_OF_DAY"
+    if (
+        not quote.get("is_delayed")
+        and (status_lower == "live" or mode_upper in {"LIVE", "INDIA_LIVE"})
+        and source_lower
+        and "fixture" not in source_lower
+    ):
+        return "LIVE"
+    return "UNAVAILABLE"
+
+
+class QuoteMetadataItem(BaseModel):
+    source: Optional[str] = None
+    observed_at: Optional[str] = None
+    trust_label: QuoteTrustLabel
 
 
 class SectorExposure(BaseModel):
@@ -57,19 +110,26 @@ class ScenarioShockResult(BaseModel):
 
 class PortfolioIntelligenceReport(BaseModel):
     snapshot_date: str
-    total_portfolio_value: float
+    generated_at: datetime
+    data_status: PortfolioDataStatus
+    active_positions_count: int
+    priced_positions_count: int
+    unpriced_symbols: List[str] = Field(default_factory=list)
+    quote_metadata: Dict[str, QuoteMetadataItem] = Field(default_factory=dict)
+    total_portfolio_value: Optional[float] = None
     cash_balance: float
-    equity_market_value: float
-    cash_weight_pct: float
-    equity_weight_pct: float
-    sector_exposures: List[SectorExposure]
-    hhi_concentration_score: float
-    top_holding_symbol: str
-    top_holding_pct: float
-    top_3_concentration_pct: float
-    diversification_score: float  # 1.0 (Highly concentrated) to 10.0 (Well diversified)
-    top_contributors: List[ContributorItem]
-    top_detractors: List[ContributorItem]
+    equity_market_value: Optional[float] = None
+    cash_weight_pct: Optional[float] = None
+    equity_weight_pct: Optional[float] = None
+    sector_exposures: Optional[List[SectorExposure]] = None
+    sector_data_complete: bool = True
+    hhi_concentration_score: Optional[float] = None
+    top_holding_symbol: Optional[str] = None
+    top_holding_pct: Optional[float] = None
+    top_3_concentration_pct: Optional[float] = None
+    diversification_score: Optional[float] = None
+    top_contributors: List[ContributorItem] = Field(default_factory=list)
+    top_detractors: List[ContributorItem] = Field(default_factory=list)
     scenario_shock_15pct_it: Optional[ScenarioShockResult] = None
     is_complete: bool = True
     missing_data_fields: List[str] = Field(default_factory=list)
@@ -91,26 +151,84 @@ class PortfolioIntelligenceService:
         holdings: List[Dict[str, Any]],
         cash_balance: float,
         current_quotes: Dict[str, Dict[str, Any]],
-        snapshot_date: str = "2026-10-16",
+        snapshot_date: Optional[str] = None,
         simulated_sector_shock: str = "Information Technology",
+        shock_percentage: float = -15.0,
+        market_data_mode: str = "",
     ) -> PortfolioIntelligenceReport:
-        missing_data = []
-        equity_value = 0.0
-        enriched_holdings = []
+        now_utc = datetime.now(timezone.utc)
+        resolved_snapshot_date = snapshot_date or now_utc.date().isoformat()
+        real_cash = round(float(cash_balance), 2)
 
-        # Validate market quotes
+        if not math.isfinite(shock_percentage) or shock_percentage < -50.0 or shock_percentage > 0.0:
+            raise ValueError("shock_percentage must be finite and between -50.0 and 0.0 inclusive")
+
+        # Empty portfolio: no holdings
+        if not holdings:
+            cash_wt = 100.0 if real_cash > 0 else 0.0
+            equity_wt = 0.0
+            return PortfolioIntelligenceReport(
+                snapshot_date=resolved_snapshot_date,
+                generated_at=now_utc,
+                data_status="EMPTY",
+                active_positions_count=0,
+                priced_positions_count=0,
+                unpriced_symbols=[],
+                quote_metadata={},
+                total_portfolio_value=real_cash,
+                cash_balance=real_cash,
+                equity_market_value=0.0,
+                cash_weight_pct=cash_wt,
+                equity_weight_pct=equity_wt,
+                sector_exposures=[],
+                sector_data_complete=True,
+                hhi_concentration_score=None,
+                top_holding_symbol=None,
+                top_holding_pct=None,
+                top_3_concentration_pct=None,
+                diversification_score=None,
+                top_contributors=[],
+                top_detractors=[],
+                scenario_shock_15pct_it=None,
+                is_complete=True,
+                missing_data_fields=[],
+                statutory_disclaimer=STATUTORY_INTELLIGENCE_DISCLAIMER,
+            )
+
+        missing_data: List[str] = []
+        unpriced_symbols: List[str] = []
+        quote_metadata: Dict[str, QuoteMetadataItem] = {}
+        equity_value = 0.0
+        enriched_holdings: List[Dict[str, Any]] = []
+        sector_data_complete = True
+
         for h in holdings:
             sym = h["symbol"].upper()
             qty = float(h["quantity"])
             avg_price = float(h.get("average_buy_price", h.get("avg_price", 0.0)))
             quote = current_quotes.get(sym)
+            trust_label = derive_quote_trust_label(quote, market_data_mode=market_data_mode)
 
-            if not quote or "price" not in quote:
+            quote_metadata[sym] = QuoteMetadataItem(
+                source=quote.get("source") if quote else None,
+                observed_at=quote.get("observation_date") if quote else None,
+                trust_label=trust_label,
+            )
+
+            if not quote or "price" not in quote or quote.get("price") is None:
                 missing_data.append(f"Missing quote for {sym}")
+                unpriced_symbols.append(sym)
                 cur_price = None
-                mkt_val = 0.0
-                pnl = 0.0
-                pnl_pct = 0.0
+                mkt_val = None
+                pnl = None
+                pnl_pct = None
+            elif quote.get("is_stale") or quote.get("data_status") == "stale":
+                missing_data.append(f"Stale quote for {sym}")
+                unpriced_symbols.append(sym)
+                cur_price = None
+                mkt_val = None
+                pnl = None
+                pnl_pct = None
             else:
                 cur_price = float(quote["price"])
                 mkt_val = cur_price * qty
@@ -119,7 +237,10 @@ class PortfolioIntelligenceService:
                 pnl_pct = ((cur_price - avg_price) / avg_price * 100.0) if avg_price > 0 else 0.0
                 equity_value += mkt_val
 
-            sector = SECTOR_TAXONOMY.get(sym, "Unclassified Sector")
+            sector = SECTOR_TAXONOMY.get(sym)
+            if sector is None:
+                sector_data_complete = False
+
             enriched_holdings.append(
                 {
                     "symbol": sym,
@@ -133,14 +254,49 @@ class PortfolioIntelligenceService:
                 }
             )
 
-        total_val = equity_value + cash_balance
-        cash_pct = round((cash_balance / total_val * 100.0), 2) if total_val > 0 else 100.0
+        active_count = len(holdings)
+        priced_count = active_count - len(unpriced_symbols)
+
+        # Partial unavailable: do not value unpriced holdings at 0 or emit dependent totals
+        if unpriced_symbols:
+            return PortfolioIntelligenceReport(
+                snapshot_date=resolved_snapshot_date,
+                generated_at=now_utc,
+                data_status="PARTIAL_UNAVAILABLE",
+                active_positions_count=active_count,
+                priced_positions_count=priced_count,
+                unpriced_symbols=unpriced_symbols,
+                quote_metadata=quote_metadata,
+                total_portfolio_value=None,
+                cash_balance=real_cash,
+                equity_market_value=None,
+                cash_weight_pct=None,
+                equity_weight_pct=None,
+                sector_exposures=None,
+                sector_data_complete=sector_data_complete,
+                hhi_concentration_score=None,
+                top_holding_symbol=None,
+                top_holding_pct=None,
+                top_3_concentration_pct=None,
+                diversification_score=None,
+                top_contributors=[],
+                top_detractors=[],
+                scenario_shock_15pct_it=None,
+                is_complete=False,
+                missing_data_fields=missing_data,
+                statutory_disclaimer=STATUTORY_INTELLIGENCE_DISCLAIMER,
+            )
+
+        total_val = equity_value + real_cash
+        cash_pct = round((real_cash / total_val * 100.0), 2) if total_val > 0 else 0.0
         equity_pct = round((equity_value / total_val * 100.0), 2) if total_val > 0 else 0.0
 
-        # Sector Exposure
+        # Sector Exposure (only known sectors)
         sector_totals: Dict[str, Dict[str, Any]] = {}
         for eh in enriched_holdings:
             sec = eh["sector"]
+            if sec is None:
+                continue
             mv = eh["market_value"]
             if sec not in sector_totals:
                 sector_totals[sec] = {"market_value": 0.0, "count": 0}
@@ -160,7 +316,6 @@ class PortfolioIntelligenceService:
             )
 
         # Concentration & HHI
-        # Weights across total portfolio (including cash as an asset)
         weights = []
         if total_val > 0:
             for eh in enriched_holdings:
@@ -169,7 +324,7 @@ class PortfolioIntelligenceService:
 
         hhi = sum(w**2 for w in weights)
         sorted_holdings = sorted(enriched_holdings, key=lambda x: x["market_value"], reverse=True)
-        top_sym = sorted_holdings[0]["symbol"] if sorted_holdings else "NONE"
+        top_sym = sorted_holdings[0]["symbol"] if sorted_holdings else None
         top_pct = (
             round((sorted_holdings[0]["market_value"] / total_val * 100.0), 2)
             if sorted_holdings and total_val > 0
@@ -209,34 +364,45 @@ class PortfolioIntelligenceService:
             if h["unrealized_pnl"] < 0
         ][:3]
 
-        # Hypothetical 15% Sector Decline Scenario (Sprint 6 requirement S6-API-02 / S6-AI-03)
+        # Hypothetical Sector Decline Scenario
         target_sector_exposure = next((s for s in sector_exposures if s.sector == simulated_sector_shock), None)
-        target_sector_mv = target_sector_exposure.market_value if target_sector_exposure else 0.0
-        rupee_shock = round(target_sector_mv * 0.15, 2)
-        post_shock_val = round(total_val - rupee_shock, 2)
-
-        scenario = ScenarioShockResult(
-            scenario_name=f"Hypothetical 15% Drawdown in {simulated_sector_shock}",
-            target_sector=simulated_sector_shock,
-            shock_pct=-15.0,
-            baseline_portfolio_value=round(total_val, 2),
-            estimated_rupee_impact=-rupee_shock,
-            post_shock_portfolio_value=post_shock_val,
-            is_hypothetical=True,
-            disclaimer=(
-                f"HYPOTHETICAL SIMULATION ONLY: Tests an instantaneous 15% drop in {simulated_sector_shock} holdings. "
-                "Assumes zero correlated movement in other assets and does not forecast future price action."
-            ),
-        )
+        if target_sector_exposure is not None:
+            target_sector_mv = target_sector_exposure.market_value
+            shock_fraction = abs(shock_percentage) / 100.0
+            rupee_shock = round(target_sector_mv * shock_fraction, 2)
+            post_shock_val = round(total_val - rupee_shock, 2)
+            abs_pct = abs(shock_percentage)
+            scenario: Optional[ScenarioShockResult] = ScenarioShockResult(
+                scenario_name=f"Hypothetical {abs_pct:g}% Drawdown in {simulated_sector_shock}",
+                target_sector=simulated_sector_shock,
+                shock_pct=shock_percentage,
+                baseline_portfolio_value=round(total_val, 2),
+                estimated_rupee_impact=-rupee_shock,
+                post_shock_portfolio_value=post_shock_val,
+                is_hypothetical=True,
+                disclaimer=(
+                    f"HYPOTHETICAL SIMULATION ONLY: Tests an instantaneous {abs_pct:g}% drop in {simulated_sector_shock} holdings. "
+                    "Assumes zero correlated movement in other assets and does not forecast future price action."
+                ),
+            )
+        else:
+            scenario = None
 
         return PortfolioIntelligenceReport(
-            snapshot_date=snapshot_date,
+            snapshot_date=resolved_snapshot_date,
+            generated_at=now_utc,
+            data_status="COMPLETE",
+            active_positions_count=active_count,
+            priced_positions_count=priced_count,
+            unpriced_symbols=[],
+            quote_metadata=quote_metadata,
             total_portfolio_value=round(total_val, 2),
-            cash_balance=round(cash_balance, 2),
+            cash_balance=real_cash,
             equity_market_value=round(equity_value, 2),
             cash_weight_pct=cash_pct,
             equity_weight_pct=equity_pct,
             sector_exposures=sector_exposures,
+            sector_data_complete=sector_data_complete,
             hhi_concentration_score=round(hhi, 2),
             top_holding_symbol=top_sym,
             top_holding_pct=top_pct,
@@ -245,7 +411,7 @@ class PortfolioIntelligenceService:
             top_contributors=top_contributors,
             top_detractors=top_detractors,
             scenario_shock_15pct_it=scenario,
-            is_complete=len(missing_data) == 0,
-            missing_data_fields=missing_data,
+            is_complete=True,
+            missing_data_fields=[],
             statutory_disclaimer=STATUTORY_INTELLIGENCE_DISCLAIMER,
         )

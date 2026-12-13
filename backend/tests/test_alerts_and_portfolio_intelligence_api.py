@@ -228,6 +228,21 @@ async def test_notifications_lifecycle_and_user_isolation(app, auth_headers, oth
 async def test_deterministic_portfolio_intelligence(app, auth_headers):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Seed isolated positions for this user
+        for sym, qty in [("RELIANCE", 5), ("TCS", 3)]:
+            order_res = await client.post(
+                "/api/v1/paper-trading/orders",
+                json={
+                    "symbol": sym,
+                    "side": "BUY",
+                    "quantity": qty,
+                    "order_type": "MARKET",
+                    "idempotency_key": f"test-pi-{sym}-{qty}",
+                },
+                headers=auth_headers,
+            )
+            assert order_res.status_code in (200, 201)
+
         res = await client.get("/api/v1/portfolio-intelligence", headers=auth_headers)
         assert res.status_code == 200
         report = res.json()["data"]
@@ -262,6 +277,19 @@ async def test_deterministic_portfolio_intelligence(app, auth_headers):
 async def test_custom_scenario_stress_test(app, auth_headers):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
+        order_res = await client.post(
+            "/api/v1/paper-trading/orders",
+            json={
+                "symbol": "RELIANCE",
+                "side": "BUY",
+                "quantity": 5,
+                "order_type": "MARKET",
+                "idempotency_key": "test-pi-scenario-rel-5",
+            },
+            headers=auth_headers,
+        )
+        assert order_res.status_code in (200, 201)
+
         res = await client.post(
             "/api/v1/portfolio-intelligence/scenario",
             json={
@@ -383,7 +411,19 @@ async def test_alerts_and_portfolios_use_live_quotes_outside_testing_and_reject_
                 exp_res = await client.get(f"/api/v1/ai/portfolios/{pid}/explain", headers=auth_headers)
                 assert exp_res.status_code == 200
 
-                # 3. Portfolio intelligence reflects live quotes
+                # 3. Portfolio intelligence reflects live quotes for user's seeded holdings
+                order_res = await client.post(
+                    "/api/v1/paper-trading/orders",
+                    json={
+                        "symbol": "RELIANCE",
+                        "side": "BUY",
+                        "quantity": 2,
+                        "order_type": "MARKET",
+                        "idempotency_key": "test-pi-live-rel-2",
+                    },
+                    headers=auth_headers,
+                )
+                assert order_res.status_code in (200, 201)
                 pi_res = await client.get("/api/v1/portfolio-intelligence", headers=auth_headers)
                 assert pi_res.status_code == 200
                 assert pi_res.json()["data"]["equity_market_value"] > 0
