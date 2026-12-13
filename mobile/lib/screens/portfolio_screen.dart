@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../models/portfolio_intelligence.dart';
 import '../services/api_client.dart';
 import '../theme/terminal_theme.dart';
+import '../widgets/portfolio_health_section.dart';
 import '../widgets/quick_trade_modal.dart';
 import '../widgets/recent_transactions_feed.dart';
 import '../widgets/skeleton_loader.dart';
@@ -27,6 +29,9 @@ class _MobilePortfolioScreenState extends State<MobilePortfolioScreen> {
   bool _portfolioLoaded = false;
   String? _portfolioError;
   bool _isStale = false;
+  PortfolioIntelligenceReport? _healthReport;
+  bool _healthLoading = true;
+  String? _healthError;
 
   final _currencyFmt = NumberFormat.currency(symbol: '₹ ', locale: 'en_IN', decimalDigits: 2);
 
@@ -34,6 +39,30 @@ class _MobilePortfolioScreenState extends State<MobilePortfolioScreen> {
   void initState() {
     super.initState();
     _loadPortfolio();
+    _loadPortfolioHealth();
+  }
+
+  Future<void> _loadPortfolioHealth() async {
+    setState(() {
+      _healthLoading = true;
+      _healthError = null;
+    });
+    try {
+      final report = await apiClient.getPortfolioIntelligence();
+      if (mounted) {
+        setState(() {
+          _healthReport = report;
+          _healthLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _healthError = e.toString();
+          _healthLoading = false;
+        });
+      }
+    }
   }
 
   Future<void> _loadPortfolio() async {
@@ -758,6 +787,13 @@ class _MobilePortfolioScreenState extends State<MobilePortfolioScreen> {
               onNavigateToAudit: () {
                 Navigator.push(context, MaterialPageRoute(builder: (context) => const MobileTransactionsScreen()));
               },
+            ),
+            const SizedBox(height: 20),
+            PortfolioHealthSection(
+              report: _healthReport,
+              isLoading: _healthLoading,
+              error: _healthError,
+              onRetry: _loadPortfolioHealth,
             ),
             const SizedBox(height: 20),
             ],
