@@ -22,10 +22,13 @@ from backend.app.domain.paper_trading_service import (
     OrderSubmitRequest,
     PaperTradingEngine,
 )
+from backend.app.domain.trading_analytics_service import compute_trading_analytics
+from backend.app.models.paper_trading import PaperOrder
 from backend.app.routers.auth import extract_authenticated_user_id, get_current_user_id, is_owner
 from backend.app.services.angel_adapter import AngelOneMarketAdapter
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("finex.paper_trading")
@@ -216,6 +219,45 @@ async def deposit_virtual_cash(
 
     result = await engine.deposit_funds_db(user_id, payload.amount, db=db)
     return create_response_envelope(data=result, correlation_id=cid)
+
+
+@router.get("/analytics")
+async def get_trading_analytics(
+    request: Request,
+    current_user: dict = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
+):
+    """Retrieve educational FIFO trading analytics for the authenticated user's FILLED equity orders."""
+    cid = getattr(request.state, "correlation_id", None)
+    user_id = extract_authenticated_user_id(current_user)
+
+    stmt = (
+        select(PaperOrder)
+        .where(PaperOrder.user_id == user_id, PaperOrder.status == "FILLED")
+        .order_by(PaperOrder.created_at.asc())
+    )
+    rows = (await db.execute(stmt)).scalars().all()
+    orders = [
+        {
+            "id": r.id,
+            "symbol": r.symbol,
+            "side": r.side,
+            "quantity": float(r.quantity),
+            "fill_price": float(r.fill_price) if r.fill_price is not None else 0.0,
+            "status": r.status,
+            "instrument_type": "EQUITY",
+            "created_at": r.created_at,
+        }
+        for r in rows
+    ]
+
+    summary = await engine.get_portfolio_summary_db(user_id, db=db)
+    unrealised = summary.get("unrealized_pnl")
+    report = compute_trading_analytics(
+        orders=orders,
+        unrealised_pnl=float(unrealised) if unrealised is not None else None,
+    )
+    return create_response_envelope(data=report.model_dump(mode="json"), correlation_id=cid)
 
 
 # =============================================================================
