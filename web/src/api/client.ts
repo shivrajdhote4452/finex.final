@@ -5,6 +5,40 @@
  * Conforms to the FinEx OpenAPI contract and response envelope specification.
  */
 
+export type AnalyticsDataStatus = 'COMPLETE' | 'NO_TRADES' | 'NO_CLOSED_POSITIONS';
+
+export interface MostTradedItem {
+  symbol: string;
+  order_count: number;
+  total_quantity: number;
+  total_value: number;
+}
+
+export interface TradingAnalyticsDataQuality {
+  unmatched_sell_quantity_by_symbol: Record<string, number>;
+}
+
+export interface TradingAnalyticsReport {
+  data_status: AnalyticsDataStatus;
+  realised_pnl_total: number | null;
+  unrealised_pnl: number | null;
+  closed_lots_count: number;
+  win_count: number;
+  loss_count: number;
+  breakeven_count: number;
+  win_rate_pct: number | null;
+  avg_holding_days: number | null;
+  quantity_weighted_avg_holding_days: number | null;
+  most_traded: MostTradedItem[];
+  filled_orders_count: number;
+  first_trade_at: string | null;
+  last_trade_at: string | null;
+  allocation_history: null;
+  allocation_history_note: string;
+  data_quality: TradingAnalyticsDataQuality;
+  disclaimer: string;
+}
+
 export type JournalStrategyType =
   | 'LEARNING'
   | 'DIVERSIFICATION'
@@ -1188,6 +1222,12 @@ class ApiClient {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+    },
+  };
+
+  public paperTradingAnalytics = {
+    getReport: async () => {
+      return this.request<TradingAnalyticsReport>('/paper-trading/analytics');
     },
   };
 
