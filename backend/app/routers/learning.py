@@ -1,7 +1,7 @@
 """Guided Learning Path API Router (authenticated, owner-scoped)."""
 
 from datetime import datetime, timezone
-from typing import Dict, List
+from typing import Dict, List, Optional, Tuple
 
 from backend.app.core.envelope import create_response_envelope
 from backend.app.database import get_db
@@ -31,6 +31,39 @@ async def _get_user_progress_map(db: AsyncSession, user_id: str) -> Dict[str, Le
     return {row.lesson_id: row for row in rows}
 
 
+def _lesson_unlock_state(
+    lesson_id: str,
+    progress_map: Dict[str, LearningProgress],
+) -> Tuple[bool, Optional[str]]:
+    """Return (is_unlocked, unlock_requires_lesson_id) for a lesson in curriculum order."""
+    idx = next((i for i, les in enumerate(LESSONS) if les.id == lesson_id), 0)
+    if idx == 0:
+        return True, None
+    own_prog = progress_map.get(lesson_id)
+    if own_prog and own_prog.status == "COMPLETED":
+        return True, None
+    prev_lesson = LESSONS[idx - 1]
+    prev_prog = progress_map.get(prev_lesson.id)
+    if prev_prog and prev_prog.status == "COMPLETED":
+        return True, None
+    return False, prev_lesson.id
+
+
+async def _require_unlocked_lesson(
+    db: AsyncSession,
+    user_id: str,
+    lesson_id: str,
+) -> Dict[str, LearningProgress]:
+    progress_map = await _get_user_progress_map(db, user_id)
+    unlocked, _ = _lesson_unlock_state(lesson_id, progress_map)
+    if not unlocked:
+        raise HTTPException(
+            status_code=403,
+            detail="Complete the previous lesson's quiz to unlock this lesson.",
+        )
+    return progress_map
+
+
 @router.get("/path")
 async def get_learning_path(
     request: Request,
@@ -49,9 +82,10 @@ async def get_learning_path(
     for lesson in LESSONS:
         prog = progress_map.get(lesson.id)
         status = prog.status if prog else "NOT_STARTED"
+        unlocked, req_id = _lesson_unlock_state(lesson.id, progress_map)
         if status == "COMPLETED":
             completed_count += 1
-        elif next_recommended is None:
+        elif unlocked and next_recommended is None:
             next_recommended = lesson.id
 
         lessons_by_module[lesson.module_id].append(
@@ -62,6 +96,8 @@ async def get_learning_path(
                 "summary": lesson.summary,
                 "estimated_minutes": lesson.estimated_minutes,
                 "status": status,
+                "locked": not unlocked,
+                "unlock_requires_lesson_id": req_id,
                 "quiz_best_score_pct": prog.quiz_best_score_pct if prog else None,
                 "quiz_attempts": prog.quiz_attempts if prog else 0,
             }
@@ -108,11 +144,8 @@ async def get_lesson_detail(
     if lesson is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
 
-    stmt = select(LearningProgress).where(
-        LearningProgress.user_id == user_id,
-        LearningProgress.lesson_id == lesson_id,
-    )
-    prog = (await db.execute(stmt)).scalar_one_or_none()
+    progress_map = await _require_unlocked_lesson(db, user_id, lesson_id)
+    prog = progress_map.get(lesson_id)
 
     return create_response_envelope(
         data={
@@ -145,6 +178,7 @@ async def start_lesson(
     if lesson is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
 
+    await _require_unlocked_lesson(db, user_id, lesson_id)
     now = datetime.now(timezone.utc)
     stmt = select(LearningProgress).where(
         LearningProgress.user_id == user_id,
@@ -189,6 +223,8 @@ async def submit_lesson_quiz(
     lesson = get_lesson(lesson_id)
     if lesson is None:
         raise HTTPException(status_code=404, detail="Lesson not found")
+
+    await _require_unlocked_lesson(db, user_id, lesson_id)
 
     if len(payload.answers) != len(lesson.quiz):
         raise HTTPException(

@@ -14,6 +14,8 @@ export interface LearningLessonSummary {
   summary: string;
   estimated_minutes: number;
   status: LessonStatus;
+  locked: boolean;
+  unlock_requires_lesson_id: string | null;
   quiz_best_score_pct: number | null;
   quiz_attempts: number;
 }
@@ -48,6 +50,8 @@ export interface LearningLessonDetail {
   body: string;
   estimated_minutes: number;
   status: LessonStatus;
+  locked: boolean;
+  unlock_requires_lesson_id: string | null;
   quiz_best_score_pct: number | null;
   quiz_attempts: number;
   quiz: LearningQuizQuestion[];
@@ -64,6 +68,8 @@ export interface QuizSubmissionResponse {
   score_pct: number;
   passed: boolean;
   status: LessonStatus;
+  locked: boolean;
+  unlock_requires_lesson_id: string | null;
   quiz_best_score_pct: number | null;
   quiz_attempts: number;
   results: QuizQuestionResult[];

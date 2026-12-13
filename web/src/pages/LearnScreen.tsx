@@ -6,7 +6,7 @@ import {
   QuizSubmissionResponse,
 } from '../api/client';
 import { CardSkeleton } from '../components/common/Skeleton';
-import { canSubmitQuiz, formatLessonStatus, formatQuizScore } from '../domain/learningPath';
+import { canSubmitQuiz, formatLessonStatus, formatQuizScore, getContinueLessonTarget, getLessonUiState } from '../domain/learningPath';
 
 export const LearnScreen: React.FC = () => {
   const [pathData, setPathData] = useState<LearningPathResponse | null>(null);
@@ -92,6 +92,8 @@ export const LearnScreen: React.FC = () => {
     );
   }
 
+  const continueTarget = getContinueLessonTarget(pathData);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
       <div className="card" style={{ padding: '24px', border: '1px solid var(--border-subtle)' }}>
@@ -104,10 +106,10 @@ export const LearnScreen: React.FC = () => {
               Beginner Indian-equity curriculum • {pathData.completed_count} of {pathData.total_count} lessons completed ({pathData.progress_pct.toFixed(0)}%)
             </p>
           </div>
-          {pathData.next_recommended_lesson_id && (
+          {continueTarget && (
             <button
               type="button"
-              onClick={() => void openLesson(pathData.next_recommended_lesson_id!)}
+              onClick={() => void openLesson(continueTarget)}
               className="btn-emerald"
               style={{ padding: '10px 18px', borderRadius: 'var(--radius-sm)', cursor: 'pointer' }}
             >
@@ -228,6 +230,15 @@ export const LearnScreen: React.FC = () => {
                 Score: {quizResult.score_pct.toFixed(0)}% ({quizResult.passed ? 'Passed' : 'Try again'})
               </span>
             )}
+            {quizResult?.passed && continueTarget && continueTarget !== activeLesson.id && (
+              <button
+                type="button"
+                onClick={() => void openLesson(continueTarget)}
+                className="btn btn-secondary"
+              >
+                Next lesson unlocked →
+              </button>
+            )}
           </div>
         </div>
       )}
@@ -238,30 +249,45 @@ export const LearnScreen: React.FC = () => {
             <h3 style={{ margin: 0, fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>{mod.title}</h3>
             <p style={{ margin: '4px 0 12px', fontSize: '12px', color: 'var(--text-muted)' }}>{mod.description}</p>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {mod.lessons.map((les) => (
-                <button
-                  key={les.id}
-                  type="button"
-                  onClick={() => void openLesson(les.id)}
-                  style={{
-                    textAlign: 'left',
-                    padding: '10px 12px',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-subtle)',
-                    backgroundColor: 'var(--bg-subtle)',
-                    color: 'var(--text-main)',
-                    cursor: 'pointer',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '13px', fontWeight: 600 }}>
-                    <span>{les.status === 'COMPLETED' ? '✓ ' : ''}{les.title}</span>
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{les.estimated_minutes}m</span>
-                  </div>
-                  <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                    {formatLessonStatus(les.status)} • Best: {formatQuizScore(les.quiz_best_score_pct)}
-                  </div>
-                </button>
-              ))}
+              {mod.lessons.map((les) => {
+                const uiState = getLessonUiState(les, pathData.next_recommended_lesson_id);
+                const isLocked = uiState === 'locked';
+                const isCurrent = uiState === 'current';
+                return (
+                  <button
+                    key={les.id}
+                    type="button"
+                    disabled={isLocked}
+                    aria-disabled={isLocked}
+                    onClick={() => {
+                      if (!isLocked) void openLesson(les.id);
+                    }}
+                    style={{
+                      textAlign: 'left',
+                      padding: '10px 12px',
+                      borderRadius: 'var(--radius-sm)',
+                      border: isCurrent ? '1px solid var(--color-primary)' : '1px solid var(--border-subtle)',
+                      backgroundColor: 'var(--bg-subtle)',
+                      color: isLocked ? 'var(--text-muted)' : 'var(--text-main)',
+                      opacity: isLocked ? 0.65 : 1,
+                      cursor: isLocked ? 'not-allowed' : 'pointer',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '13px', fontWeight: 600 }}>
+                      <span>
+                        {isLocked ? '🔒 ' : les.status === 'COMPLETED' ? '✓ ' : ''}
+                        {les.title}
+                      </span>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{les.estimated_minutes}m</span>
+                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                      {isLocked
+                        ? 'Pass the previous quiz to unlock'
+                        : `${formatLessonStatus(les.status)} • Best: ${formatQuizScore(les.quiz_best_score_pct)}`}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         ))}

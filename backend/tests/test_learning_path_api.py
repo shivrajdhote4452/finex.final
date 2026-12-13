@@ -104,3 +104,54 @@ async def test_learning_path_quiz_scoring_and_isolation(ensure_learning_table):
         path_b = (await client.get("/api/v1/learning/path", headers=h_b)).json()["data"]
         assert path_b["completed_count"] == 0
         assert path_b["next_recommended_lesson_id"] == "what-is-a-share"
+
+
+@pytest.mark.asyncio
+async def test_learning_sequential_unlock_and_403_gating(ensure_learning_table):
+    uid_a, uid_b = ensure_learning_table
+    app = create_app()
+    h_a = _headers(uid_a)
+    h_b = _headers(uid_b)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Fresh user: lesson 1 unlocked, lessons 2-12 locked
+        path_res = await client.get("/api/v1/learning/path", headers=h_a)
+        assert path_res.status_code == 200
+        flat_lessons = [les for mod in path_res.json()["data"]["modules"] for les in mod["lessons"]]
+        assert flat_lessons[0]["id"] == "what-is-a-share"
+        assert flat_lessons[0]["locked"] is False
+        assert flat_lessons[0]["unlock_requires_lesson_id"] is None
+        for i in range(1, len(flat_lessons)):
+            assert flat_lessons[i]["locked"] is True
+            assert flat_lessons[i]["unlock_requires_lesson_id"] == flat_lessons[i - 1]["id"]
+
+        # GET / start / quiz on locked lesson 2 -> 403
+        g2 = await client.get("/api/v1/learning/lessons/nse-bse-demat-broker", headers=h_a)
+        assert g2.status_code == 403
+        s2 = await client.post("/api/v1/learning/lessons/nse-bse-demat-broker/start", headers=h_a)
+        assert s2.status_code == 403
+        q2 = await client.post(
+            "/api/v1/learning/lessons/nse-bse-demat-broker/quiz", json={"answers": [0, 1, 0]}, headers=h_a
+        )
+        assert q2.status_code == 403
+
+        # Failing quiz on lesson 1 keeps lesson 2 locked
+        fail_1 = await client.post(
+            "/api/v1/learning/lessons/what-is-a-share/quiz", json={"answers": [0, 0, 0]}, headers=h_a
+        )
+        assert fail_1.json()["data"]["passed"] is False
+        assert (await client.get("/api/v1/learning/lessons/nse-bse-demat-broker", headers=h_a)).status_code == 403
+
+        # Passing quiz on lesson 1 unlocks lesson 2 (and keeps lesson 3 locked)
+        pass_1 = await client.post(
+            "/api/v1/learning/lessons/what-is-a-share/quiz", json={"answers": [1, 1, 2]}, headers=h_a
+        )
+        assert pass_1.json()["data"]["passed"] is True
+        assert (await client.get("/api/v1/learning/lessons/nse-bse-demat-broker", headers=h_a)).status_code == 200
+        assert (await client.get("/api/v1/learning/lessons/order-types-and-charges", headers=h_a)).status_code == 403
+
+        # Completed lesson 1 stays accessible for revision
+        assert (await client.get("/api/v1/learning/lessons/what-is-a-share", headers=h_a)).status_code == 200
+
+        # Cross-user isolation: user B still has lesson 2 locked
+        assert (await client.get("/api/v1/learning/lessons/nse-bse-demat-broker", headers=h_b)).status_code == 403
