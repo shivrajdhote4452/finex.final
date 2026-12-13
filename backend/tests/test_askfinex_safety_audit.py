@@ -71,7 +71,9 @@ async def test_askfinex_proposal_cross_user_and_expiry():
                     account_id=acct_id,
                     instruction_text="Buy 1 RELIANCE",
                     conversation_id="conv-1",
-                    proposed_allocations=[{"symbol": "RELIANCE", "side": "BUY", "quantity": 1, "estimated_price": 2500.0}],
+                    proposed_allocations=[
+                        {"symbol": "RELIANCE", "side": "BUY", "quantity": 1, "estimated_price": 2500.0}
+                    ],
                     total_budget=2500.0,
                     status="PROPOSED",
                     expires_at=now + timedelta(minutes=10),
@@ -85,7 +87,9 @@ async def test_askfinex_proposal_cross_user_and_expiry():
                     account_id=acct_id,
                     instruction_text="Buy 1 RELIANCE",
                     conversation_id="conv-1",
-                    proposed_allocations=[{"symbol": "RELIANCE", "side": "BUY", "quantity": 1, "estimated_price": 2500.0}],
+                    proposed_allocations=[
+                        {"symbol": "RELIANCE", "side": "BUY", "quantity": 1, "estimated_price": 2500.0}
+                    ],
                     total_budget=2500.0,
                     status="PROPOSED",
                     expires_at=now - timedelta(minutes=5),
