@@ -31,7 +31,6 @@ from backend.app.routers.market import router as market_router
 from backend.app.routers.notifications import router as notifications_router
 from backend.app.routers.paper_trading import router as paper_trading_router
 from backend.app.routers.portfolio import router as portfolio_router
-from backend.app.routers.journal import router as journal_router
 from backend.app.routers.portfolio_intelligence import router as portfolio_intelligence_router
 from backend.app.routers.risk import router as risk_router
 from backend.app.routers.sample import router as sample_router
