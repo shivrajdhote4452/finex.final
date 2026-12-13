@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/portfolio_intelligence.dart';
+import '../models/trade_journal.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -1002,6 +1003,74 @@ class ApiClient {
     }
     throw ApiException(
       _extractErrorMessage(response, 'Failed to load portfolio intelligence'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<TradeJournalListResponse> listJournalEntries({int limit = 50, int offset = 0}) async {
+    final url = Uri.parse('$baseUrl/journal/entries?limit=$limit&offset=$offset');
+    final response = await _httpClient.get(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return TradeJournalListResponse.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to load journal entries'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<TradeJournalEntry> getJournalEntryByOrder(String orderId) async {
+    final url = Uri.parse('$baseUrl/journal/entries/by-order/${Uri.encodeComponent(orderId)}');
+    final response = await _httpClient.get(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return TradeJournalEntry.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to load journal entry'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<TradeJournalEntry> upsertJournalEntryByOrder(
+    String orderId,
+    TradeJournalUpsertPayload payload,
+  ) async {
+    final url = Uri.parse('$baseUrl/journal/entries/by-order/${Uri.encodeComponent(orderId)}');
+    final response = await _httpClient.put(
+      url,
+      headers: _headers(),
+      body: jsonEncode(payload.toJson()),
+    );
+    await _handleUnauthorizedIfNeeded(response);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return TradeJournalEntry.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to save journal entry'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<void> deleteJournalEntryByOrder(String orderId) async {
+    final url = Uri.parse('$baseUrl/journal/entries/by-order/${Uri.encodeComponent(orderId)}');
+    final response = await _httpClient.delete(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    if (response.statusCode == 200) {
+      return;
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to delete journal entry'),
       statusCode: response.statusCode,
     );
   }
