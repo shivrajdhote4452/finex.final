@@ -13,6 +13,7 @@ export type NavigationTab =
   | 'markets'
   | 'indices'
   | 'charts'
+  | 'learn'
   | 'portfolio'
   | 'transactions'
   | 'ask-finex'
@@ -27,6 +28,7 @@ export const VALID_TABS: readonly NavigationTab[] = [
   'markets',
   'indices',
   'charts',
+  'learn',
   'portfolio',
   'transactions',
   'ask-finex',

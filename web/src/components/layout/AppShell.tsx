@@ -44,6 +44,7 @@ export const AppShell: React.FC<AppShellProps> = ({ currentTab, onNavigate, chil
     { id: 'practice', label: 'Paper trading' },
     { id: 'transactions', label: 'Order activity', badge: totalTradesCount },
     { id: 'alerts', label: 'Alerts', badge: unreadAlerts > 0 ? unreadAlerts : undefined },
+    { id: 'learn', label: 'Learn' },
     { id: 'goals', label: 'Goals' },
     { id: 'spending', label: 'Spending' },
   ];

@@ -34,6 +34,9 @@ const ChartWorkspaceScreen = lazy(() =>
 const AlertsScreen = lazy(() =>
   import('./pages/AlertsScreen').then((m) => ({ default: m.AlertsScreen }))
 );
+const LearnScreen = lazy(() =>
+  import('./pages/LearnScreen').then((m) => ({ default: m.LearnScreen }))
+);
 const GoalsScreen = lazy(() =>
   import('./pages/GoalsScreen').then((m) => ({ default: m.GoalsScreen }))
 );
@@ -423,6 +426,7 @@ export const AppContent: React.FC = () => {
         {currentTab === 'practice' && <PracticeScreen />}
         {currentTab === 'ask-finex' && <AskFinExScreen />}
         {currentTab === 'alerts' && <AlertsScreen />}
+        {currentTab === 'learn' && <LearnScreen />}
         {currentTab === 'goals' && <GoalsScreen />}
         {currentTab === 'spending' && <SpendingScreen />}
           {currentTab === 'settings' && <SettingsScreen onSignOut={handleSignOut} />}

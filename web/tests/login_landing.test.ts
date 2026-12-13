@@ -150,7 +150,7 @@ describe('FinEx Login Landing Page & Tab Routing Logic', () => {
   // -------------------------------------------------------------
   test('5. In-session navigation and browser Back/Forward between valid tabs', () => {
     // Verify all 12 investor navigation tabs are recognized (admin panel isolated to dedicated portal)
-    assert.equal(VALID_TABS.length, 12);
+    assert.equal(VALID_TABS.length, 13);
     assert.equal(VALID_TABS.includes('admin' as any), false);
     for (const tab of VALID_TABS) {
       assert.ok(isValidTab(tab), `Tab ${tab} must be a valid tab`);
