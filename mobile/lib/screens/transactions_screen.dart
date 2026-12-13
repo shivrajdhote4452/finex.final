@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import '../domain/trade_journal.dart';
+import '../models/trade_journal.dart';
 import '../services/api_client.dart';
 import '../theme/terminal_theme.dart';
 import '../widgets/quick_trade_modal.dart';
+import '../widgets/trade_journal_section.dart';
 
 class MobileTransactionsScreen extends StatefulWidget {
   const MobileTransactionsScreen({super.key});
@@ -16,6 +19,9 @@ class _MobileTransactionsScreenState extends State<MobileTransactionsScreen> {
   bool _isLoading = false;
   String _activeFilter = 'ALL';
   String _searchQuery = '';
+  Map<String, TradeJournalEntry> _journalEntries = {};
+  bool _journalLoading = true;
+  String? _journalError;
 
   final _currencyFmt = NumberFormat.currency(symbol: '₹ ', locale: 'en_IN', decimalDigits: 2);
 
@@ -23,6 +29,45 @@ class _MobileTransactionsScreenState extends State<MobileTransactionsScreen> {
   void initState() {
     super.initState();
     _loadTransactions();
+    _loadJournal();
+  }
+
+  Future<void> _loadJournal() async {
+    setState(() {
+      _journalLoading = true;
+      _journalError = null;
+    });
+    try {
+      final res = await apiClient.listJournalEntries(limit: 100);
+      if (mounted) {
+        setState(() {
+          _journalEntries = {for (final e in res.items) e.orderId: e};
+          _journalLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _journalError = friendlyJournalError(e);
+          _journalLoading = false;
+        });
+      }
+    }
+  }
+
+  Future<TradeJournalEntry> _saveJournalEntry(String orderId, TradeJournalUpsertPayload payload) async {
+    final saved = await apiClient.upsertJournalEntryByOrder(orderId, payload);
+    if (mounted) {
+      setState(() => _journalEntries[orderId] = saved);
+    }
+    return saved;
+  }
+
+  Future<void> _deleteJournalEntry(String orderId) async {
+    await apiClient.deleteJournalEntryByOrder(orderId);
+    if (mounted) {
+      setState(() => _journalEntries.remove(orderId));
+    }
   }
 
   Future<void> _loadTransactions() async {
@@ -509,6 +554,15 @@ class _MobileTransactionsScreenState extends State<MobileTransactionsScreen> {
                   ),
                 );
               }),
+            TradeJournalSection(
+              orders: _orders,
+              entriesByOrder: _journalEntries,
+              isLoading: _journalLoading,
+              error: _journalError,
+              onRetry: _loadJournal,
+              onSaveEntry: _saveJournalEntry,
+              onDeleteEntry: _deleteJournalEntry,
+            ),
           ],
         ),
       ),
