@@ -10,6 +10,7 @@ import 'alerts_screen.dart';
 import 'goals_screen.dart';
 import 'spending_screen.dart';
 import 'settings_screen.dart';
+import 'learn_screen.dart';
 
 class MobileMoreScreen extends StatelessWidget {
   final VoidCallback? onLogout;
@@ -119,6 +120,19 @@ class MobileMoreScreen extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
+        _buildModuleItem(
+          icon: Icons.school_outlined,
+          title: "Guided Learning Path",
+          subtitle: "Interactive curriculum & sequential quiz gating",
+          badge: "Learn",
+          badgeColor: TerminalColors.positive,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const LearnScreen()),
+            );
+          },
+        ),
         _buildModuleItem(
           icon: Icons.pie_chart_outline,
           title: "Portfolio & Asset Allocation",

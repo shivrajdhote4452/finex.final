@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import '../models/learning_path.dart';
 import '../models/portfolio_intelligence.dart';
 import '../models/trade_journal.dart';
 import '../models/trading_analytics.dart';
@@ -1088,6 +1089,92 @@ class ApiClient {
     }
     throw ApiException(
       _extractErrorMessage(response, 'Failed to load trading analytics'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<LearningPathResponse> getLearningPath() async {
+    final url = Uri.parse('$baseUrl/learning/path');
+    final response = await _httpClient.get(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return LearningPathResponse.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to load learning path'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<LearningLessonDetail> getLearningLesson(String lessonId) async {
+    final url = Uri.parse('$baseUrl/learning/lessons/${Uri.encodeComponent(lessonId)}');
+    final response = await _httpClient.get(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    if (response.statusCode == 403) {
+      throw ApiException(
+        "Complete the previous lesson's quiz to unlock this lesson.",
+        statusCode: 403,
+      );
+    }
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return LearningLessonDetail.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to load lesson'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<void> startLearningLesson(String lessonId) async {
+    final url = Uri.parse('$baseUrl/learning/lessons/${Uri.encodeComponent(lessonId)}/start');
+    final response = await _httpClient.post(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    if (response.statusCode == 403) {
+      throw ApiException(
+        "Complete the previous lesson's quiz to unlock this lesson.",
+        statusCode: 403,
+      );
+    }
+    if (response.statusCode == 200) {
+      return;
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to start lesson'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<LearningQuizSubmitResult> submitLearningQuiz(
+    String lessonId,
+    List<int> answers,
+  ) async {
+    final url = Uri.parse('$baseUrl/learning/lessons/${Uri.encodeComponent(lessonId)}/quiz');
+    final response = await _httpClient.post(
+      url,
+      headers: _headers(),
+      body: jsonEncode({'answers': answers}),
+    );
+    await _handleUnauthorizedIfNeeded(response);
+    if (response.statusCode == 403) {
+      throw ApiException(
+        "Complete the previous lesson's quiz to unlock this lesson.",
+        statusCode: 403,
+      );
+    }
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return LearningQuizSubmitResult.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to submit quiz'),
       statusCode: response.statusCode,
     );
   }
