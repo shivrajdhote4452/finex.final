@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/portfolio_intelligence.dart';
 import '../models/trade_journal.dart';
+import '../models/trading_analytics.dart';
 
 class ApiException implements Exception {
   final String message;
@@ -1071,6 +1072,22 @@ class ApiClient {
     }
     throw ApiException(
       _extractErrorMessage(response, 'Failed to delete journal entry'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<TradingAnalyticsReport> getTradingAnalytics() async {
+    final url = Uri.parse('$baseUrl/paper-trading/analytics');
+    final response = await _httpClient.get(url, headers: _headers());
+    await _handleUnauthorizedIfNeeded(response);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return TradingAnalyticsReport.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to load trading analytics'),
       statusCode: response.statusCode,
     );
   }
