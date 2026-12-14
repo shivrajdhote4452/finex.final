@@ -413,42 +413,6 @@ async def evaluate_user_alerts(
 
     triggered = await alerts_service.evaluate_rules(db, user_id, quotes, portfolio_metrics)
 
-    # Persist triggered events and notifications to DB
-    try:
-        for ev in triggered:
-            ev_uuid = _to_uuid(ev["id"])
-            rule_uuid = _to_uuid(ev["rule_id"])
-            db_ev = AlertEvent(
-                id=ev_uuid,
-                rule_id=rule_uuid,
-                user_id=user_id,
-                event_type=ev["event_type"],
-                symbol=ev.get("symbol"),
-                triggered_value=Decimal(str(ev["triggered_value"])),
-                threshold_value=Decimal(str(ev["threshold_value"])),
-                title=ev["title"],
-                message=ev["message"],
-                dedupe_key=ev["dedupe_key"],
-            )
-            db.add(db_ev)
-            await db.flush()
-
-            # Corresponding notification
-            notif_uuid = _to_uuid(f"notif-{ev['id']}")
-            db_notif = Notification(
-                id=notif_uuid,
-                user_id=user_id,
-                alert_event_id=ev_uuid,
-                category=ev["event_type"],
-                title=ev["title"],
-                body=ev["message"],
-                is_read=False,
-            )
-            db.add(db_notif)
-        await db.commit()
-    except Exception:
-        pass
-
     return create_response_envelope(
         data={
             "rules_evaluated": len(await alerts_service.get_user_rules(db, user_id, active_only=True)),
