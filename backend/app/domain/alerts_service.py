@@ -93,7 +93,7 @@ def _event_to_dict(
         "user_id": row.user_id,
         "event_type": event_type,
         "symbol": symbol,
-        "triggered_value": Decimal(str(row.current_value)) if row.current_value is not None else Decimal("0.00"),
+        "triggered_value": Decimal(str(row.triggered_value)) if row.triggered_value is not None else Decimal("0.00"),
         "threshold_value": threshold_value,
         "title": row.title,
         "message": row.message,
@@ -264,7 +264,8 @@ class AlertsService:
                     continue
 
                 price = Decimal(str(quote["price"]))
-                change_pct = Decimal(str(quote.get("change_percent", "0.0")))
+                raw_change = quote.get("change_percent")
+                change_pct = Decimal(str(raw_change if raw_change is not None else "0.0"))
 
                 if rtype == "PRICE_ABOVE":
                     current_val = price
@@ -357,7 +358,7 @@ class AlertsService:
                     dedupe_key=dedupe_key,
                     title=title,
                     message=msg,
-                    current_value=current_val,
+                    triggered_value=current_val,
                     created_at=now,
                 )
                 try:

@@ -48,7 +48,7 @@ def upgrade() -> None:
             sa.Column("dedupe_key", sa.String(length=255), nullable=False),
             sa.Column("title", sa.String(length=255), nullable=False),
             sa.Column("message", sa.Text(), nullable=False),
-            sa.Column("current_value", sa.Numeric(precision=20, scale=6), nullable=True),
+            sa.Column("triggered_value", sa.Numeric(precision=20, scale=6), nullable=True),
             sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
             sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
             sa.ForeignKeyConstraint(["rule_id"], ["alert_rules.id"], ondelete="SET NULL"),

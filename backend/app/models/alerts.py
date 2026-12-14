@@ -63,7 +63,7 @@ class AlertEvent(Base):
     user_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    current_value: Mapped[Optional[Decimal]] = mapped_column(Numeric(20, 6), nullable=True)
+    triggered_value: Mapped[Optional[Decimal]] = mapped_column(Numeric(20, 6), nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
     dedupe_key: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
