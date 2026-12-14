@@ -154,7 +154,7 @@ class _LearnScreenState extends State<LearnScreen> {
     final border = theme.dividerColor;
     final textPrimary = theme.textTheme.bodyLarge?.color ?? (isDark ? TerminalColors.textPrimary : Colors.black87);
     final textSecondary = theme.textTheme.bodyMedium?.color ?? (isDark ? const Color(0xFF9CA3AF) : Colors.black54);
-    final textMuted = TerminalColors.textMuted;
+    const textMuted = TerminalColors.textMuted;
 
     return Scaffold(
       backgroundColor: bg,
@@ -229,12 +229,12 @@ class _LearnScreenState extends State<LearnScreen> {
           decoration: BoxDecoration(
             color: surface,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: TerminalColors.negative.withOpacity(0.4)),
+            border: Border.all(color: TerminalColors.negative.withValues(alpha: 0.4)),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.error_outline, color: TerminalColors.negative, size: 32),
+              const Icon(Icons.error_outline, color: TerminalColors.negative, size: 32),
               const SizedBox(height: 12),
               Text(_pathError ?? 'Unable to load learning path', style: TextStyle(color: textPrimary), textAlign: TextAlign.center),
               const SizedBox(height: 12),
@@ -306,9 +306,9 @@ class _LearnScreenState extends State<LearnScreen> {
                   width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: TerminalColors.positive.withOpacity(0.12),
+                    color: TerminalColors.positive.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: TerminalColors.positive.withOpacity(0.35)),
+                    border: Border.all(color: TerminalColors.positive.withValues(alpha: 0.35)),
                   ),
                   child: Text(
                     'All lessons completed! You can revisit any lesson below for revision.',
@@ -334,9 +334,9 @@ class _LearnScreenState extends State<LearnScreen> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: TerminalColors.negative.withOpacity(0.1),
+              color: TerminalColors.negative.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: TerminalColors.negative.withOpacity(0.4)),
+              border: Border.all(color: TerminalColors.negative.withValues(alpha: 0.4)),
             ),
             child: Text(_lessonError!, style: TextStyle(color: textPrimary, fontSize: 12)),
           ),
@@ -447,7 +447,7 @@ class _LearnScreenState extends State<LearnScreen> {
                             if (!isLocked && lesson.quizBestScorePct != null)
                               Text(
                                 'Best: ${formatQuizScore(lesson.quizBestScorePct)}',
-                                style: TextStyle(fontSize: 11, color: TerminalColors.positive, fontWeight: FontWeight.w600),
+                                style: const TextStyle(fontSize: 11, color: TerminalColors.positive, fontWeight: FontWeight.w600),
                               ),
                           ],
                         ),
@@ -486,7 +486,7 @@ class _LearnScreenState extends State<LearnScreen> {
             runSpacing: 4,
             children: [
               Text('${lesson.estimatedMinutes} min read', style: TextStyle(fontSize: 12, color: textMuted)),
-              Text(formatLessonStatus(lesson.status), style: TextStyle(fontSize: 12, color: TerminalColors.action, fontWeight: FontWeight.w600)),
+              Text(formatLessonStatus(lesson.status), style: const TextStyle(fontSize: 12, color: TerminalColors.action, fontWeight: FontWeight.w600)),
             ],
           ),
           const SizedBox(height: 12),
@@ -542,7 +542,9 @@ class _LearnScreenState extends State<LearnScreen> {
                         dense: true,
                         contentPadding: EdgeInsets.zero,
                         value: optIdx,
+                        // ignore: deprecated_member_use
                         groupValue: _selectedAnswers[qIdx],
+                        // ignore: deprecated_member_use
                         onChanged: result != null
                             ? null
                             : (val) {
@@ -565,7 +567,7 @@ class _LearnScreenState extends State<LearnScreen> {
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
                         color: (result.results[qIdx].isCorrect ? TerminalColors.positive : TerminalColors.negative)
-                            .withOpacity(0.1),
+                            .withValues(alpha: 0.1),
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
