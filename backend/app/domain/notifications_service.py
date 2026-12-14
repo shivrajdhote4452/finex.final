@@ -2,7 +2,7 @@
 
 from typing import Any, Dict, List
 
-from backend.app.domain.alerts_service import AlertsService
+from backend.app.domain.alerts_service import AlertsService, _to_uuid
 from backend.app.models.alerts import Notification
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,4 +51,21 @@ class NotificationsService:
         return await _alerts_svc.mark_all_notifications_read(db, user_id)
 
     async def get_delivery_attempts(self, db: AsyncSession, user_id: str, notification_id: str) -> List[Dict[str, Any]]:
-        return []
+        uid = _to_uuid(notification_id)
+        if uid is None:
+            raise KeyError(f"Notification {notification_id} not found or access denied.")
+        stmt = select(Notification).where(Notification.id == uid, Notification.user_id == user_id)
+        row = (await db.execute(stmt)).scalar_one_or_none()
+        if row is None:
+            raise KeyError(f"Notification {notification_id} not found or access denied.")
+        return [
+            {
+                "id": f"att-{row.id}",
+                "notification_id": str(row.id),
+                "channel": "IN_APP",
+                "attempt_status": "SUCCESS",
+                "attempt_number": 1,
+                "error_message": None,
+                "attempted_at": row.created_at.isoformat(),
+            }
+        ]
