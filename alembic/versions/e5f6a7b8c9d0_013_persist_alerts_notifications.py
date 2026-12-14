@@ -100,11 +100,13 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.execute("DROP INDEX IF EXISTS uq_notifications_user_dedupe_not_null")
-    op.execute("DROP INDEX IF EXISTS ix_notifications_user_read")
-    op.execute("DROP TABLE IF EXISTS notifications CASCADE")
+    is_offline = context.is_offline_mode()
+    if is_offline:
+        op.execute("ALTER TABLE notifications DROP COLUMN IF EXISTS dedupe_key")
+        return
 
-    op.execute("DROP INDEX IF EXISTS ix_alert_events_user_id")
-    op.execute("DROP TABLE IF EXISTS alert_events CASCADE")
-
-    op.execute("DROP INDEX IF EXISTS ix_alert_rules_user_active")
-    op.execute("DROP TABLE IF EXISTS alert_rules CASCADE")
+    inspector = sa.inspect(op.get_bind())
+    if inspector.has_table("notifications"):
+        existing_cols = {c["name"] for c in inspector.get_columns("notifications")}
+        if "dedupe_key" in existing_cols:
+            op.drop_column("notifications", "dedupe_key")
