@@ -88,6 +88,58 @@ export interface TradingAnalyticsDataQuality {
   unmatched_sell_quantity_by_symbol: Record<string, number>;
 }
 
+export type CoachUnderlying = 'NIFTY' | 'BANKNIFTY' | 'FINNIFTY';
+export type CoachView = 'BULLISH' | 'BEARISH' | 'NEUTRAL';
+export type CoachRiskAppetite = 'CONSERVATIVE' | 'MODERATE' | 'AGGRESSIVE';
+export type CoachExpiryPreference = 'NEAREST' | 'NEXT';
+export type CoachStatus = 'OK' | 'NEUTRAL_NO_TRADE' | 'BUDGET_TOO_LOW' | 'CHAIN_UNAVAILABLE';
+
+export interface OptionsCoachRequest {
+  underlying: CoachUnderlying;
+  view: CoachView;
+  risk_appetite: CoachRiskAppetite;
+  max_loss_budget_inr: number;
+  expiry_preference: CoachExpiryPreference;
+}
+
+export interface CoachLeg {
+  action: 'BUY' | 'SELL';
+  option_type: 'CE' | 'PE';
+  strike: number;
+  expiry: string;
+  premium: number;
+  lot_size: number;
+  delta: number | null;
+  theta: number | null;
+  vega: number | null;
+  gamma: number | null;
+}
+
+export interface PayoffPoint {
+  move_pct: number;
+  underlying_price: number;
+  pnl_inr: number;
+}
+
+export interface OptionsCoachResponse {
+  status: CoachStatus;
+  underlying: string;
+  spot_price: number | null;
+  strategy_name: string | null;
+  lots: number;
+  legs: CoachLeg[];
+  net_premium_per_lot_inr: number | null;
+  max_loss_inr: number | null;
+  max_gain_inr: number | null;
+  minimum_required_inr: number | null;
+  breakevens: number[];
+  payoff_table: PayoffPoint[];
+  explanation: string;
+  learning_suggestion: string | null;
+  data_label: string;
+  disclaimer: string;
+}
+
 export interface AllocationHistoryPoint {
   date: string;
   cash_weight_pct: number;
@@ -1326,6 +1378,15 @@ class ApiClient {
   public paperTradingAnalytics = {
     getReport: async () => {
       return this.request<TradingAnalyticsReport>('/paper-trading/analytics');
+    },
+  };
+
+  public optionsCoach = {
+    getPlan: async (payload: OptionsCoachRequest) => {
+      return this.request<OptionsCoachResponse>('/options/coach', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     },
   };
 
