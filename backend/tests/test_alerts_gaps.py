@@ -16,13 +16,7 @@ from httpx import ASGITransport, AsyncClient
 
 @pytest.fixture(autouse=True)
 def clear_alert_stores():
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
     yield
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
 
 
 def test_risk_mismatch_rule_positive_negative_and_cooldown():
