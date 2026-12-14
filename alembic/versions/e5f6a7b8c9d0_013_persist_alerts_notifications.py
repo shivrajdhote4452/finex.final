@@ -82,6 +82,20 @@ def upgrade() -> None:
             postgresql_where=sa.text("dedupe_key IS NOT NULL"),
             sqlite_where=sa.text("dedupe_key IS NOT NULL"),
         )
+    else:
+        existing_cols = {c["name"] for c in inspector.get_columns("notifications")}
+        if "dedupe_key" not in existing_cols:
+            op.add_column("notifications", sa.Column("dedupe_key", sa.String(length=255), nullable=True))
+        existing_indexes = {idx["name"] for idx in inspector.get_indexes("notifications")}
+        if "uq_notifications_user_dedupe_not_null" not in existing_indexes:
+            op.create_index(
+                "uq_notifications_user_dedupe_not_null",
+                "notifications",
+                ["user_id", "dedupe_key"],
+                unique=True,
+                postgresql_where=sa.text("dedupe_key IS NOT NULL"),
+                sqlite_where=sa.text("dedupe_key IS NOT NULL"),
+            )
 
 
 def downgrade() -> None:
