@@ -502,6 +502,7 @@ async def evaluate_live_price_tick(
     symbol: str,
     price: float,
     change_percent: float = 0.0,
+    throttle_seconds: int = 30,
 ) -> int:
     """Evaluate active alert rules for a live price tick across all users with matching rules."""
     from backend.app.database import AsyncSessionLocal

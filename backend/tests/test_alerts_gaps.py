@@ -52,13 +52,13 @@ async def test_risk_mismatch_rule_positive_negative_and_cooldown():
 
     # Negative cases: ALIGNED, NO_ASSESSMENT, UNAVAILABLE
     for status in ("ALIGNED", "NO_ASSESSMENT", "UNAVAILABLE"):
-        evs = svc.evaluate_rules(
+        evs = await svc.evaluate_rules(
             db, "u-risk", {}, {"risk_alignment": {"status": status, "risk_band": "Conservative", "reasons": []}}
         )
         assert evs == []
 
     # Positive case: REVIEW
-    evs = svc.evaluate_rules(
+    evs = await svc.evaluate_rules(
         db,
         "u-risk",
         {},
@@ -74,7 +74,7 @@ async def test_risk_mismatch_rule_positive_negative_and_cooldown():
     assert "Equity allocation is 80.0%" in evs[0]["message"]
 
     # Cooldown suppresses immediate repeat
-    evs_repeat = svc.evaluate_rules(
+    evs_repeat = await svc.evaluate_rules(
         db,
         "u-risk",
         {},
@@ -99,7 +99,8 @@ async def test_stale_data_rule_validation_and_evaluation():
             ),
         )
     with pytest.raises(ValueError):
-        svc.create_rule(
+        await svc.create_rule(
+            db,
             "u-stale",
             AlertRuleCreate(
                 rule_type="STALE_DATA",
@@ -122,12 +123,12 @@ async def test_stale_data_rule_validation_and_evaluation():
     )
 
     # No holdings -> no alert
-    assert svc.evaluate_rules(db, "u-stale", {}, {"held_quotes_status": []}) == []
+    assert await svc.evaluate_rules(db, "u-stale", {}, {"held_quotes_status": []}) == []
 
     # Fresh quote -> no alert
     fresh_ts = datetime.now(timezone.utc).isoformat()
     assert (
-        svc.evaluate_rules(
+        await svc.evaluate_rules(
             db,
             "u-stale",
             {},
@@ -142,7 +143,7 @@ async def test_stale_data_rule_validation_and_evaluation():
 
     # Old/unavailable quote -> fires, names symbol and trust label, never calls data live
     old_ts = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
-    evs = svc.evaluate_rules(
+    evs = await svc.evaluate_rules(
         db,
         "u-stale",
         {},

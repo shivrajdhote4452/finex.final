@@ -63,31 +63,6 @@ async def create_alert_rule(
 
     try:
         rule = await alerts_service.create_rule(db, user_id, payload)
-        rule_uuid = _to_uuid(rule["id"])
-
-        db_rule = AlertRule(
-            id=rule_uuid,
-            user_id=user_id,
-            rule_type=payload.rule_type,
-            symbol=payload.symbol.upper() if payload.symbol else None,
-            comparison_operator=payload.comparison_operator,
-            threshold_value=payload.threshold_value,
-            threshold_unit=payload.threshold_unit,
-            cooldown_minutes=payload.cooldown_minutes,
-            is_active=True,
-        )
-        db.add(db_rule)
-        try:
-            await db.commit()
-            await db.refresh(db_rule)
-        except Exception as e:
-            await db.rollback()
-            logger.error("Failed to persist alert rule: %s", e, exc_info=True)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to persist alert rule.",
-            )
-
         return create_response_envelope(data=rule, correlation_id=cid)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
