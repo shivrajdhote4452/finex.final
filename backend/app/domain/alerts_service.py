@@ -56,9 +56,16 @@ class AlertRuleUpdate(BaseModel):
         return v
 
 
+def _to_uuid(val: str) -> Optional[uuid.UUID]:
+    try:
+        return uuid.UUID(str(val))
+    except (ValueError, TypeError):
+        return None
+
+
 def _rule_to_dict(row: AlertRule) -> Dict[str, Any]:
     return {
-        "id": row.id,
+        "id": str(row.id),
         "user_id": row.user_id,
         "rule_type": row.rule_type,
         "symbol": row.symbol,
@@ -81,8 +88,8 @@ def _event_to_dict(
     threshold_value: Decimal,
 ) -> Dict[str, Any]:
     return {
-        "id": row.id,
-        "rule_id": row.rule_id,
+        "id": str(row.id),
+        "rule_id": str(row.rule_id) if row.rule_id else None,
         "user_id": row.user_id,
         "event_type": event_type,
         "symbol": symbol,
@@ -97,9 +104,9 @@ def _event_to_dict(
 
 def _notif_to_dict(row: Notification) -> Dict[str, Any]:
     return {
-        "id": row.id,
+        "id": str(row.id),
         "user_id": row.user_id,
-        "alert_event_id": row.alert_event_id,
+        "alert_event_id": str(row.alert_event_id) if row.alert_event_id else None,
         "category": row.category,
         "title": row.title,
         "body": row.body,
@@ -139,7 +146,7 @@ class AlertsService:
         if payload.comparison_operator not in {">=", "<=", ">", "<", "="}:
             raise ValueError(f"Invalid comparison operator: {payload.comparison_operator}")
 
-        rule_id = f"rule-{uuid.uuid4().hex[:12]}"
+        rule_id = uuid.uuid4()
         now = datetime.now(timezone.utc)
         row = AlertRule(
             id=rule_id,
@@ -169,14 +176,20 @@ class AlertsService:
         return [_rule_to_dict(r) for r in rows]
 
     async def get_rule_by_id(self, db: AsyncSession, user_id: str, rule_id: str) -> Optional[Dict[str, Any]]:
-        stmt = select(AlertRule).where(AlertRule.id == rule_id, AlertRule.user_id == user_id)
+        uid = _to_uuid(rule_id)
+        if uid is None:
+            return None
+        stmt = select(AlertRule).where(AlertRule.id == uid, AlertRule.user_id == user_id)
         row = (await db.execute(stmt)).scalar_one_or_none()
         return _rule_to_dict(row) if row else None
 
     async def update_rule(
         self, db: AsyncSession, user_id: str, rule_id: str, payload: AlertRuleUpdate
     ) -> Dict[str, Any]:
-        stmt = select(AlertRule).where(AlertRule.id == rule_id, AlertRule.user_id == user_id)
+        uid = _to_uuid(rule_id)
+        if uid is None:
+            raise ValueError(f"Alert rule {rule_id} not found or access denied.")
+        stmt = select(AlertRule).where(AlertRule.id == uid, AlertRule.user_id == user_id)
         row = (await db.execute(stmt)).scalar_one_or_none()
         if not row:
             raise ValueError(f"Alert rule {rule_id} not found or access denied.")
@@ -205,7 +218,10 @@ class AlertsService:
         return await self.update_rule(db, user_id, rule_id, AlertRuleUpdate(is_active=False))
 
     async def delete_rule(self, db: AsyncSession, user_id: str, rule_id: str) -> bool:
-        stmt = delete(AlertRule).where(AlertRule.id == rule_id, AlertRule.user_id == user_id)
+        uid = _to_uuid(rule_id)
+        if uid is None:
+            return False
+        stmt = delete(AlertRule).where(AlertRule.id == uid, AlertRule.user_id == user_id)
         res = await db.execute(stmt)
         await db.commit()
         return (res.rowcount or 0) > 0
@@ -333,7 +349,7 @@ class AlertsService:
                 window_bucket = now.strftime("%Y-%m-%d-%H")
                 dedupe_key = f"{rule.id}:{sym or 'ALL'}:{window_bucket}"
 
-                event_id = f"evt-{uuid.uuid4().hex[:12]}"
+                event_id = uuid.uuid4()
                 event_row = AlertEvent(
                     id=event_id,
                     user_id=user_id,
@@ -355,7 +371,7 @@ class AlertsService:
                 rule.last_triggered_at = now
                 rule.updated_at = now
 
-                notif_id = f"notif-{uuid.uuid4().hex[:12]}"
+                notif_id = uuid.uuid4()
                 category = "PRICE_ALERT" if rtype.startswith("PRICE_") or "PERCENT" in rtype else "PORTFOLIO_RISK"
                 notif_row = Notification(
                     id=notif_id,
@@ -413,7 +429,7 @@ class AlertsService:
             body = f"Simulated {side} order for {qty} {symbol} was REJECTED: {reason}."
 
         now = datetime.now(timezone.utc)
-        notif_id = f"notif-{uuid.uuid4().hex[:12]}"
+        notif_id = uuid.uuid4()
         notif_row = Notification(
             id=notif_id,
             user_id=user_id,
@@ -454,10 +470,13 @@ class AlertsService:
         return [_notif_to_dict(n) for n in rows]
 
     async def mark_notification_read(self, db: AsyncSession, user_id: str, notif_id: str) -> bool:
+        uid = _to_uuid(notif_id)
+        if uid is None:
+            return False
         now = datetime.now(timezone.utc)
         stmt = (
             update(Notification)
-            .where(Notification.id == notif_id, Notification.user_id == user_id)
+            .where(Notification.id == uid, Notification.user_id == user_id)
             .values(is_read=True, read_at=now)
         )
         res = await db.execute(stmt)

@@ -31,7 +31,7 @@ class AlertRule(Base):
 
     __tablename__ = "alert_rules"
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -56,9 +56,9 @@ class AlertEvent(Base):
 
     __tablename__ = "alert_events"
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    rule_id: Mapped[Optional[str]] = mapped_column(
-        String(64), ForeignKey("alert_rules.id", ondelete="SET NULL"), nullable=True, index=True
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    rule_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("alert_rules.id", ondelete="SET NULL"), nullable=True, index=True
     )
     user_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
@@ -90,12 +90,12 @@ class Notification(Base):
         ),
     )
 
-    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[str] = mapped_column(
         String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    alert_event_id: Mapped[Optional[str]] = mapped_column(
-        String(64), ForeignKey("alert_events.id", ondelete="SET NULL"), nullable=True
+    alert_event_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("alert_events.id", ondelete="SET NULL"), nullable=True
     )
     category: Mapped[str] = mapped_column(String(48), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)

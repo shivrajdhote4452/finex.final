@@ -85,12 +85,12 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_index("uq_notifications_user_dedupe_not_null", table_name="notifications")
-    op.drop_index("ix_notifications_user_read", table_name="notifications")
-    op.drop_table("notifications")
+    op.execute("DROP INDEX IF EXISTS uq_notifications_user_dedupe_not_null")
+    op.execute("DROP INDEX IF EXISTS ix_notifications_user_read")
+    op.execute("DROP TABLE IF EXISTS notifications")
 
-    op.drop_index("ix_alert_events_user_id", table_name="alert_events")
-    op.drop_table("alert_events")
+    op.execute("DROP INDEX IF EXISTS ix_alert_events_user_id")
+    op.execute("DROP TABLE IF EXISTS alert_events")
 
-    op.drop_index("ix_alert_rules_user_active", table_name="alert_rules")
-    op.drop_table("alert_rules")
+    op.execute("DROP INDEX IF EXISTS ix_alert_rules_user_active")
+    op.execute("DROP TABLE IF EXISTS alert_rules")
