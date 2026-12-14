@@ -30,6 +30,7 @@ from backend.app.routers.journal import router as journal_router
 from backend.app.routers.learning import router as learning_router
 from backend.app.routers.market import router as market_router
 from backend.app.routers.notifications import router as notifications_router
+from backend.app.routers.options_coach import router as options_coach_router
 from backend.app.routers.paper_trading import router as paper_trading_router
 from backend.app.routers.portfolio import router as portfolio_router
 from backend.app.routers.portfolio_intelligence import router as portfolio_intelligence_router
@@ -221,6 +222,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(watchlists_router, prefix=v1_prefix)
     app.include_router(portfolio_router, prefix=v1_prefix)
     app.include_router(tax_statement_router, prefix=v1_prefix)
+    app.include_router(options_coach_router, prefix=v1_prefix)
     app.include_router(paper_trading_router, prefix=v1_prefix)
     app.include_router(ai_portfolio_router, prefix=v1_prefix)
     app.include_router(ai_chat_router, prefix=v1_prefix)
