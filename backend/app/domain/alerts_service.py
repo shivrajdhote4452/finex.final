@@ -526,6 +526,7 @@ async def evaluate_live_price_tick(
             events = await svc.evaluate_rules(session, uid, quotes)
             for ev in events:
                 ev["alert_id"] = ev.get("rule_id")
+                ev["type"] = ev.get("event_type")
             all_events.extend(events)
         return all_events
 

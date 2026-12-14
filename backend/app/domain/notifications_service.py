@@ -1,84 +1,54 @@
-"""Notifications Service and Delivery Status Tracking.
+"""Notifications Service (DB-persisted via AlertsService / Notification model)."""
 
-Task ID: S6-API-03
-Author: Shivraj Dhote
-Date: 16 October 2026
-
-Coordinates:
-1. In-app notification center (list, unread count, mark read, mark all read).
-2. Strict user isolation: users can only view and update their own notifications.
-3. Delivery attempt audit tracking (in-app, push, email).
-"""
-
-from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-_DELIVERY_ATTEMPTS_STORE: Dict[str, List[Dict[str, Any]]] = {}
-_NOTIFICATIONS_STORE: Dict[str, Dict[str, Any]] = {}
+from backend.app.domain.alerts_service import AlertsService
+from backend.app.models.alerts import Notification
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+_alerts_svc = AlertsService()
 
 
 class NotificationsService:
     """Manages user notifications with strict ownership verification."""
 
-    def list_notifications(
+    async def list_notifications(
         self,
+        db: AsyncSession,
         user_id: str,
         unread_only: bool = False,
         limit: int = 50,
         offset: int = 0,
     ) -> Dict[str, Any]:
-        user_notifs = [
-            n
-            for n in _NOTIFICATIONS_STORE.values()
-            if n["user_id"] == user_id and (not unread_only or not n["is_read"])
-        ]
-        user_notifs.sort(key=lambda x: x["created_at"], reverse=True)
-        total_count = len(user_notifs)
-        paginated = user_notifs[offset : offset + limit]
-
-        # Attach delivery attempt summary to each notification
-        enriched = []
-        for n in paginated:
-            attempts = _DELIVERY_ATTEMPTS_STORE.get(n["id"], [])
-            item = dict(n)
-            item["delivery_attempts_count"] = len(attempts)
-            item["last_delivery_channel"] = attempts[-1]["channel"] if attempts else "IN_APP"
-            item["last_delivery_status"] = attempts[-1]["attempt_status"] if attempts else "SUCCESS"
-            enriched.append(item)
-
-        unread_count = sum(1 for n in _NOTIFICATIONS_STORE.values() if n["user_id"] == user_id and not n["is_read"])
-
+        items = await _alerts_svc.get_user_notifications(
+            db, user_id, unread_only=unread_only, limit=limit, offset=offset
+        )
+        unread_count = await self.get_unread_count(db, user_id)
         return {
-            "total": total_count,
+            "notifications": items,
+            "total": len(items),
             "unread_count": unread_count,
-            "notifications": enriched,
+            "limit": limit,
+            "offset": offset,
         }
 
-    def get_unread_count(self, user_id: str) -> int:
-        return sum(1 for n in _NOTIFICATIONS_STORE.values() if n["user_id"] == user_id and not n["is_read"])
+    async def get_unread_count(self, db: AsyncSession, user_id: str) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Notification)
+            .where(Notification.user_id == user_id, Notification.is_read.is_(False))
+        )
+        return int((await db.execute(stmt)).scalar_one() or 0)
 
-    def mark_as_read(self, user_id: str, notification_id: str) -> Dict[str, Any]:
-        notif = _NOTIFICATIONS_STORE.get(notification_id)
-        if not notif or notif["user_id"] != user_id:
-            raise KeyError(f"Notification {notification_id} not found or access denied.")
+    async def mark_as_read(self, db: AsyncSession, user_id: str, notification_id: str) -> Dict[str, Any]:
+        ok = await _alerts_svc.mark_notification_read(db, user_id, notification_id)
+        if not ok:
+            raise ValueError(f"Notification {notification_id} not found or access denied.")
+        return {"id": notification_id, "is_read": True}
 
-        notif["is_read"] = True
-        notif["read_at"] = datetime.now(timezone.utc).isoformat()
-        _NOTIFICATIONS_STORE[notification_id] = notif
-        return notif
+    async def mark_all_as_read(self, db: AsyncSession, user_id: str) -> int:
+        return await _alerts_svc.mark_all_notifications_read(db, user_id)
 
-    def mark_all_as_read(self, user_id: str) -> int:
-        count = 0
-        now_str = datetime.now(timezone.utc).isoformat()
-        for notif in _NOTIFICATIONS_STORE.values():
-            if notif["user_id"] == user_id and not notif["is_read"]:
-                notif["is_read"] = True
-                notif["read_at"] = now_str
-                count += 1
-        return count
-
-    def get_delivery_attempts(self, user_id: str, notification_id: str) -> List[Dict[str, Any]]:
-        notif = _NOTIFICATIONS_STORE.get(notification_id)
-        if not notif or notif["user_id"] != user_id:
-            raise KeyError(f"Notification {notification_id} not found or access denied.")
-        return _DELIVERY_ATTEMPTS_STORE.get(notification_id, [])
+    async def get_delivery_attempts(self, db: AsyncSession, user_id: str, notification_id: str) -> List[Dict[str, Any]]:
+        return []
