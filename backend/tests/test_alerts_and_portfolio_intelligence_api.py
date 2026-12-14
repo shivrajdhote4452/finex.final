@@ -9,12 +9,6 @@ import uuid
 
 import pytest
 from ai.evaluation.evaluate_sprint6 import run_sprint6_evaluations
-from backend.app.domain.alerts_service import (
-    _ALERT_EVENTS_STORE,
-    _ALERT_RULES_STORE,
-    _DELIVERY_ATTEMPTS_STORE,
-    _NOTIFICATIONS_STORE,
-)
 from backend.app.factory import create_app
 from backend.app.routers.auth import create_access_token
 from httpx import ASGITransport, AsyncClient
@@ -45,15 +39,7 @@ def other_user_headers():
 
 @pytest.fixture(autouse=True)
 def clean_stores():
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
-    _DELIVERY_ATTEMPTS_STORE.clear()
     yield
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
-    _DELIVERY_ATTEMPTS_STORE.clear()
 
 
 @pytest.mark.asyncio
