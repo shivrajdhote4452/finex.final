@@ -27,13 +27,11 @@ from backend.app.core.envelope import create_response_envelope
 from backend.app.database import get_db
 from backend.app.dependencies import resolve_usable_quotes_async
 from backend.app.domain.alerts_service import (
-    _ALERT_RULES_STORE,
-    _NOTIFICATIONS_STORE,
     AlertRuleCreate,
     AlertRuleUpdate,
     AlertsService,
 )
-from backend.app.models.alerts import AlertEvent, AlertRule, Notification
+from backend.app.models.alerts import AlertRule, Notification
 from backend.app.routers.auth import extract_authenticated_user_id, get_current_user_id
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select, update
@@ -64,32 +62,7 @@ async def create_alert_rule(
     user_id = extract_authenticated_user_id(current_user)
 
     try:
-        rule = alerts_service.create_rule(user_id, payload)
-        rule_uuid = _to_uuid(rule["id"])
-
-        db_rule = AlertRule(
-            id=rule_uuid,
-            user_id=user_id,
-            rule_type=payload.rule_type,
-            symbol=payload.symbol.upper() if payload.symbol else None,
-            comparison_operator=payload.comparison_operator,
-            threshold_value=payload.threshold_value,
-            threshold_unit=payload.threshold_unit,
-            cooldown_minutes=payload.cooldown_minutes,
-            is_active=True,
-        )
-        db.add(db_rule)
-        try:
-            await db.commit()
-            await db.refresh(db_rule)
-        except Exception as e:
-            await db.rollback()
-            logger.error("Failed to persist alert rule: %s", e, exc_info=True)
-            raise HTTPException(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to persist alert rule.",
-            )
-
+        rule = await alerts_service.create_rule(db, user_id, payload)
         return create_response_envelope(data=rule, correlation_id=cid)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
@@ -132,13 +105,11 @@ async def list_alert_rules(
                 }
                 for r in db_rules
             ]
-            for r_data in formatted:
-                _ALERT_RULES_STORE[r_data["id"]] = r_data
             return create_response_envelope(data={"rules": formatted, "total": len(formatted)}, correlation_id=cid)
     except Exception:
         pass
 
-    rules = alerts_service.get_user_rules(user_id, active_only=active_only)
+    rules = await alerts_service.get_user_rules(db, user_id, active_only=active_only)
     return create_response_envelope(data={"rules": rules, "total": len(rules)}, correlation_id=cid)
 
 
@@ -177,14 +148,13 @@ async def get_alert_rule(
                 "created_at": r.created_at.isoformat() if r.created_at else None,
                 "updated_at": r.updated_at.isoformat() if r.updated_at else None,
             }
-            _ALERT_RULES_STORE[rule_id] = rule_data
             return create_response_envelope(data=rule_data, correlation_id=cid)
     except HTTPException:
         raise
     except Exception:
         pass
 
-    rule = alerts_service.get_rule_by_id(user_id, rule_id)
+    rule = await alerts_service.get_rule_by_id(db, user_id, rule_id)
     if not rule:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Rule {rule_id} not found.")
     return create_response_envelope(data=rule, correlation_id=cid)
@@ -256,17 +226,9 @@ async def update_alert_rule(
             "created_at": existing_rule.created_at.isoformat() if existing_rule.created_at else None,
             "updated_at": existing_rule.updated_at.isoformat() if existing_rule.updated_at else None,
         }
-        _ALERT_RULES_STORE[rule_id] = formatted
         return create_response_envelope(data=formatted, correlation_id=cid)
-
-    # 2. In-memory fallback if not in database
-    if rule_id in _ALERT_RULES_STORE:
-        if _ALERT_RULES_STORE[rule_id]["user_id"] != user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: Cannot modify another user's alert rule."
-            )
         try:
-            updated = alerts_service.update_rule(user_id, rule_id, payload)
+            updated = await alerts_service.update_rule(db, user_id, rule_id, payload)
             return create_response_envelope(data=updated, correlation_id=cid)
         except ValueError as e:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
@@ -330,15 +292,8 @@ async def deactivate_alert_rule(
             "created_at": existing_rule.created_at.isoformat() if existing_rule.created_at else None,
             "updated_at": existing_rule.updated_at.isoformat() if existing_rule.updated_at else None,
         }
-        _ALERT_RULES_STORE[rule_id] = formatted
         return create_response_envelope(data=formatted, correlation_id=cid)
-
-    if rule_id in _ALERT_RULES_STORE:
-        if _ALERT_RULES_STORE[rule_id]["user_id"] != user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: Cannot deactivate another user's alert rule."
-            )
-        deactivated = alerts_service.deactivate_rule(user_id, rule_id)
+        deactivated = await alerts_service.deactivate_rule(db, user_id, rule_id)
         return create_response_envelope(data=deactivated, correlation_id=cid)
 
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Rule {rule_id} not found.")
@@ -378,15 +333,8 @@ async def delete_alert_rule(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail=f"Failed to persist alert rule deletion: {str(e)}",
             )
-        _ALERT_RULES_STORE.pop(str(rule_uuid), None)
         return create_response_envelope(data={"deleted": True, "rule_id": rule_id}, correlation_id=cid)
-
-    if rule_id in _ALERT_RULES_STORE:
-        if _ALERT_RULES_STORE[rule_id]["user_id"] != user_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden: Cannot delete another user's alert rule."
-            )
-        alerts_service.delete_rule(user_id, rule_id)
+        await alerts_service.delete_rule(db, user_id, rule_id)
         return create_response_envelope(data={"deleted": True, "rule_id": rule_id}, correlation_id=cid)
 
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Rule {rule_id} not found.")
@@ -463,47 +411,11 @@ async def evaluate_user_alerts(
         "held_quotes_status": held_quotes_status,
     }
 
-    triggered = alerts_service.evaluate_rules(user_id, quotes, portfolio_metrics)
-
-    # Persist triggered events and notifications to DB
-    try:
-        for ev in triggered:
-            ev_uuid = _to_uuid(ev["id"])
-            rule_uuid = _to_uuid(ev["rule_id"])
-            db_ev = AlertEvent(
-                id=ev_uuid,
-                rule_id=rule_uuid,
-                user_id=user_id,
-                event_type=ev["event_type"],
-                symbol=ev.get("symbol"),
-                triggered_value=Decimal(str(ev["triggered_value"])),
-                threshold_value=Decimal(str(ev["threshold_value"])),
-                title=ev["title"],
-                message=ev["message"],
-                dedupe_key=ev["dedupe_key"],
-            )
-            db.add(db_ev)
-            await db.flush()
-
-            # Corresponding notification
-            notif_uuid = _to_uuid(f"notif-{ev['id']}")
-            db_notif = Notification(
-                id=notif_uuid,
-                user_id=user_id,
-                alert_event_id=ev_uuid,
-                category=ev["event_type"],
-                title=ev["title"],
-                body=ev["message"],
-                is_read=False,
-            )
-            db.add(db_notif)
-        await db.commit()
-    except Exception:
-        pass
+    triggered = await alerts_service.evaluate_rules(db, user_id, quotes, portfolio_metrics)
 
     return create_response_envelope(
         data={
-            "rules_evaluated": len(alerts_service.get_user_rules(user_id, active_only=True)),
+            "rules_evaluated": len(await alerts_service.get_user_rules(db, user_id, active_only=True)),
             "events_triggered": len(triggered),
             "events": triggered,
         },
@@ -544,15 +456,13 @@ async def list_user_notifications(
                 }
                 for n in db_notifs
             ]
-            for n_data in formatted:
-                _NOTIFICATIONS_STORE[n_data["id"]] = n_data
             return create_response_envelope(
                 data={"notifications": formatted, "count": len(formatted)}, correlation_id=cid
             )
     except Exception:
         pass
 
-    notifs = alerts_service.get_user_notifications(user_id, unread_only=unread_only)
+    notifs = await alerts_service.get_user_notifications(db, user_id, unread_only=unread_only)
     return create_response_envelope(
         data={"notifications": notifs, "count": len(notifs)},
         correlation_id=cid,
@@ -582,7 +492,7 @@ async def mark_notification_read(
     except Exception:
         pass
 
-    ok = alerts_service.mark_notification_read(user_id, notif_id)
+    ok = await alerts_service.mark_notification_read(db, user_id, notif_id)
     if not ok and not n:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found.")
     return create_response_envelope(data={"read": True, "id": notif_id}, correlation_id=cid)
@@ -609,5 +519,5 @@ async def mark_all_notifications_read(
     except Exception:
         pass
 
-    count = alerts_service.mark_all_notifications_read(user_id)
+    count = await alerts_service.mark_all_notifications_read(db, user_id)
     return create_response_envelope(data={"marked_read_count": count}, correlation_id=cid)

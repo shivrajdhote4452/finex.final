@@ -9,15 +9,12 @@ import uuid
 
 import pytest
 from ai.evaluation.evaluate_sprint6 import run_sprint6_evaluations
-from backend.app.domain.alerts_service import (
-    _ALERT_EVENTS_STORE,
-    _ALERT_RULES_STORE,
-    _DELIVERY_ATTEMPTS_STORE,
-    _NOTIFICATIONS_STORE,
-)
+from backend.app.database import AsyncSessionLocal
 from backend.app.factory import create_app
+from backend.app.models.alerts import AlertEvent, AlertRule, Notification
 from backend.app.routers.auth import create_access_token
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import delete
 
 
 @pytest.fixture
@@ -44,16 +41,19 @@ def other_user_headers():
 
 
 @pytest.fixture(autouse=True)
-def clean_stores():
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
-    _DELIVERY_ATTEMPTS_STORE.clear()
+async def clean_stores():
+    test_users = ("usr-shivraj-001", "usr-other-002")
+
+    async def _purge():
+        async with AsyncSessionLocal() as db:
+            await db.execute(delete(Notification).where(Notification.user_id.in_(test_users)))
+            await db.execute(delete(AlertEvent).where(AlertEvent.user_id.in_(test_users)))
+            await db.execute(delete(AlertRule).where(AlertRule.user_id.in_(test_users)))
+            await db.commit()
+
+    await _purge()
     yield
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
-    _DELIVERY_ATTEMPTS_STORE.clear()
+    await _purge()
 
 
 @pytest.mark.asyncio

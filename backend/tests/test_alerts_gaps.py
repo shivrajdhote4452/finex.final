@@ -6,31 +6,40 @@ from decimal import Decimal
 
 import pytest
 from backend.app.domain.alerts_service import (
-    _ALERT_EVENTS_STORE,
-    _ALERT_RULES_STORE,
-    _NOTIFICATIONS_STORE,
     AlertRuleCreate,
     AlertsService,
 )
 from backend.app.factory import create_app
+from backend.app.models.core import Base, User
 from backend.app.routers.auth import create_access_token
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+
+async def _make_db(user_id: str) -> AsyncSession:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    db = session_factory()
+    db.add(
+        User(id=user_id, email=f"{user_id}@example.com", provider_subject=user_id, password_hash="x", is_active=True)
+    )
+    await db.commit()
+    return db
 
 
 @pytest.fixture(autouse=True)
 def clear_alert_stores():
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
     yield
-    _ALERT_RULES_STORE.clear()
-    _ALERT_EVENTS_STORE.clear()
-    _NOTIFICATIONS_STORE.clear()
 
 
-def test_risk_mismatch_rule_positive_negative_and_cooldown():
+@pytest.mark.asyncio
+async def test_risk_mismatch_rule_positive_negative_and_cooldown():
+    db = await _make_db("u-risk")
     svc = AlertsService()
-    svc.create_rule(
+    await svc.create_rule(
+        db,
         "u-risk",
         AlertRuleCreate(
             rule_type="RISK_MISMATCH",
@@ -43,13 +52,14 @@ def test_risk_mismatch_rule_positive_negative_and_cooldown():
 
     # Negative cases: ALIGNED, NO_ASSESSMENT, UNAVAILABLE
     for status in ("ALIGNED", "NO_ASSESSMENT", "UNAVAILABLE"):
-        evs = svc.evaluate_rules(
-            "u-risk", {}, {"risk_alignment": {"status": status, "risk_band": "Conservative", "reasons": []}}
+        evs = await svc.evaluate_rules(
+            db, "u-risk", {}, {"risk_alignment": {"status": status, "risk_band": "Conservative", "reasons": []}}
         )
         assert evs == []
 
     # Positive case: REVIEW
-    evs = svc.evaluate_rules(
+    evs = await svc.evaluate_rules(
+        db,
         "u-risk",
         {},
         {
@@ -64,7 +74,8 @@ def test_risk_mismatch_rule_positive_negative_and_cooldown():
     assert "Equity allocation is 80.0%" in evs[0]["message"]
 
     # Cooldown suppresses immediate repeat
-    evs_repeat = svc.evaluate_rules(
+    evs_repeat = await svc.evaluate_rules(
+        db,
         "u-risk",
         {},
         {"risk_alignment": {"status": "REVIEW", "risk_band": "Conservative", "reasons": ["Still high"]}},
@@ -72,10 +83,13 @@ def test_risk_mismatch_rule_positive_negative_and_cooldown():
     assert evs_repeat == []
 
 
-def test_stale_data_rule_validation_and_evaluation():
+@pytest.mark.asyncio
+async def test_stale_data_rule_validation_and_evaluation():
+    db = await _make_db("u-stale")
     svc = AlertsService()
     with pytest.raises(ValueError):
-        svc.create_rule(
+        await svc.create_rule(
+            db,
             "u-stale",
             AlertRuleCreate(
                 rule_type="STALE_DATA",
@@ -85,7 +99,8 @@ def test_stale_data_rule_validation_and_evaluation():
             ),
         )
     with pytest.raises(ValueError):
-        svc.create_rule(
+        await svc.create_rule(
+            db,
             "u-stale",
             AlertRuleCreate(
                 rule_type="STALE_DATA",
@@ -95,7 +110,8 @@ def test_stale_data_rule_validation_and_evaluation():
             ),
         )
 
-    svc.create_rule(
+    await svc.create_rule(
+        db,
         "u-stale",
         AlertRuleCreate(
             rule_type="STALE_DATA",
@@ -107,12 +123,13 @@ def test_stale_data_rule_validation_and_evaluation():
     )
 
     # No holdings -> no alert
-    assert svc.evaluate_rules("u-stale", {}, {"held_quotes_status": []}) == []
+    assert await svc.evaluate_rules(db, "u-stale", {}, {"held_quotes_status": []}) == []
 
     # Fresh quote -> no alert
     fresh_ts = datetime.now(timezone.utc).isoformat()
     assert (
-        svc.evaluate_rules(
+        await svc.evaluate_rules(
+            db,
             "u-stale",
             {},
             {
@@ -126,7 +143,8 @@ def test_stale_data_rule_validation_and_evaluation():
 
     # Old/unavailable quote -> fires, names symbol and trust label, never calls data live
     old_ts = (datetime.now(timezone.utc) - timedelta(minutes=45)).isoformat()
-    evs = svc.evaluate_rules(
+    evs = await svc.evaluate_rules(
+        db,
         "u-stale",
         {},
         {"held_quotes_status": [{"symbol": "TCS", "trust_label": "CACHED", "observed_at": old_ts, "is_stale": False}]},
@@ -135,7 +153,9 @@ def test_stale_data_rule_validation_and_evaluation():
     assert "TCS (CACHED)" in evs[0]["message"]
 
 
-def test_order_events_exactly_once_and_disabled():
+@pytest.mark.asyncio
+async def test_order_events_exactly_once_and_disabled():
+    db = await _make_db("u-ord")
     svc = AlertsService()
     order_data = {
         "order_id": "ord-123",
@@ -147,10 +167,11 @@ def test_order_events_exactly_once_and_disabled():
     }
 
     # Disabled/absent -> no notification
-    assert svc.emit_order_event_notification("u-ord", order_data) is None
+    assert await svc.emit_order_event_notification(db, "u-ord", order_data) is None
 
     # Enable rule -> emits once
-    svc.create_rule(
+    await svc.create_rule(
+        db,
         "u-ord",
         AlertRuleCreate(
             rule_type="ORDER_EVENTS",
@@ -159,13 +180,13 @@ def test_order_events_exactly_once_and_disabled():
             threshold_unit="RATIO",
         ),
     )
-    n1 = svc.emit_order_event_notification("u-ord", order_data)
+    n1 = await svc.emit_order_event_notification(db, "u-ord", order_data)
     assert n1 is not None
     assert "RELIANCE" in n1["body"]
     assert "FILLED" in n1["body"]
 
     # Idempotent retry -> no duplicate
-    n2 = svc.emit_order_event_notification("u-ord", order_data)
+    n2 = await svc.emit_order_event_notification(db, "u-ord", order_data)
     assert n2 is None
 
 

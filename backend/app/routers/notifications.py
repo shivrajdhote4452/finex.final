@@ -13,9 +13,11 @@ Exposes:
 """
 
 from backend.app.core.envelope import create_response_envelope
+from backend.app.database import get_db
 from backend.app.domain.notifications_service import NotificationsService
 from backend.app.routers.auth import extract_authenticated_user_id, get_current_user_id
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/notifications", tags=["Notification Center"])
 notifications_service = NotificationsService()
@@ -28,12 +30,15 @@ async def list_notifications(
     limit: int = Query(50, ge=1, le=100),
     offset: int = Query(0, ge=0),
     current_user: dict = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ):
     """Retrieve owner-scoped notifications."""
     cid = getattr(request.state, "correlation_id", None)
     user_id = extract_authenticated_user_id(current_user)
 
-    result = notifications_service.list_notifications(user_id, unread_only=unread_only, limit=limit, offset=offset)
+    result = await notifications_service.list_notifications(
+        db, user_id, unread_only=unread_only, limit=limit, offset=offset
+    )
     return create_response_envelope(data=result, correlation_id=cid)
 
 
@@ -41,12 +46,13 @@ async def list_notifications(
 async def get_unread_notification_count(
     request: Request,
     current_user: dict = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ):
     """Get fast badge unread counter for notification bell."""
     cid = getattr(request.state, "correlation_id", None)
     user_id = extract_authenticated_user_id(current_user)
 
-    count = notifications_service.get_unread_count(user_id)
+    count = await notifications_service.get_unread_count(db, user_id)
     return create_response_envelope(data={"unread_count": count}, correlation_id=cid)
 
 
@@ -55,15 +61,16 @@ async def mark_notification_read(
     notification_id: str,
     request: Request,
     current_user: dict = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ):
     """Mark a notification as read with ownership enforcement."""
     cid = getattr(request.state, "correlation_id", None)
     user_id = extract_authenticated_user_id(current_user)
 
     try:
-        updated = notifications_service.mark_as_read(user_id, notification_id)
+        updated = await notifications_service.mark_as_read(db, user_id, notification_id)
         return create_response_envelope(data=updated, correlation_id=cid)
-    except KeyError:
+    except (KeyError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Notification {notification_id} not found or access denied.",
@@ -74,12 +81,13 @@ async def mark_notification_read(
 async def mark_all_notifications_read(
     request: Request,
     current_user: dict = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ):
     """Mark all unread notifications for current user as read."""
     cid = getattr(request.state, "correlation_id", None)
     user_id = extract_authenticated_user_id(current_user)
 
-    count = notifications_service.mark_all_as_read(user_id)
+    count = await notifications_service.mark_all_as_read(db, user_id)
     return create_response_envelope(data={"marked_read_count": count}, correlation_id=cid)
 
 
@@ -88,13 +96,14 @@ async def get_notification_delivery_attempts(
     notification_id: str,
     request: Request,
     current_user: dict = Depends(get_current_user_id),
+    db: AsyncSession = Depends(get_db),
 ):
     """Audit delivery attempts across channels for a specific notification."""
     cid = getattr(request.state, "correlation_id", None)
     user_id = extract_authenticated_user_id(current_user)
 
     try:
-        attempts = notifications_service.get_delivery_attempts(user_id, notification_id)
+        attempts = await notifications_service.get_delivery_attempts(db, user_id, notification_id)
         return create_response_envelope(
             data={"notification_id": notification_id, "attempts": attempts},
             correlation_id=cid,
