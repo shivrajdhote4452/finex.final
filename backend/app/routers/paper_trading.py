@@ -266,14 +266,19 @@ async def get_trading_analytics(
         for h in raw_holdings
         if h.get("current_price") is not None
     }
-    await capture_daily_snapshot_if_missing(
-        db,
-        user_id,
-        cash_balance=cash_bal,
-        holdings=raw_holdings,
-        quotes=quotes_map,
-    )
-    history = await get_allocation_history(db, user_id)
+    history = None
+    try:
+        await capture_daily_snapshot_if_missing(
+            db,
+            user_id,
+            cash_balance=cash_bal,
+            holdings=raw_holdings,
+            quotes=quotes_map,
+        )
+        history = await get_allocation_history(db, user_id)
+    except Exception:
+        await db.rollback()
+        history = None
 
     report = compute_trading_analytics(
         orders=orders,

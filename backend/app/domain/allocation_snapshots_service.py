@@ -63,11 +63,15 @@ async def capture_daily_snapshot_if_missing(
             price_val = q.get("price")
         elif q is not None and hasattr(q, "price"):
             price_val = q.price
-        if price_val is not None:
-            val = qty * Decimal(str(price_val))
-            equity_value += val
-            if val > max_holding_val:
-                max_holding_val = val
+        if price_val is None:
+            return False
+        price_dec = Decimal(str(price_val))
+        if price_dec <= Decimal("0"):
+            return False
+        val = qty * price_dec
+        equity_value += val
+        if val > max_holding_val:
+            max_holding_val = val
 
     total_value = cash_balance + equity_value
     if total_value > Decimal("0"):

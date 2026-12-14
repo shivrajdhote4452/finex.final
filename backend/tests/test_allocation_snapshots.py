@@ -86,6 +86,17 @@ async def test_allocation_snapshot_capture_idempotency_and_history():
         assert history_a[1]["cash_weight_pct"] == 50.0
         assert history_a[1]["total_value"] == 100000.0
 
+        # Unpriced holding -> skip capture, return False
+        unpriced = await capture_daily_snapshot_if_missing(
+            db,
+            user_a,
+            cash_balance=Decimal("50000"),
+            holdings=[{"symbol": "TCS", "quantity": 5}],
+            quotes={},
+            snapshot_date=date(2026, 12, 15),
+        )
+        assert unpriced is False
+
         # Cross-user isolation
         assert await get_allocation_history(db, user_b) is None
 
