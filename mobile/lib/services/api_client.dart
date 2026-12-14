@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import '../models/learning_path.dart';
+import '../models/options_coach.dart';
 import '../models/portfolio_intelligence.dart';
 import '../models/trade_journal.dart';
 import '../models/trading_analytics.dart';
@@ -1175,6 +1176,26 @@ class ApiClient {
     }
     throw ApiException(
       _extractErrorMessage(response, 'Failed to submit quiz'),
+      statusCode: response.statusCode,
+    );
+  }
+
+  Future<OptionsCoachResponse> getOptionsCoachPlan(OptionsCoachRequest payload) async {
+    final url = Uri.parse('$baseUrl/options/coach');
+    final response = await _httpClient.post(
+      url,
+      headers: _headers(),
+      body: jsonEncode(payload.toJson()),
+    );
+    await _handleUnauthorizedIfNeeded(response);
+    final data = _decodeJsonObject(response);
+    if (response.statusCode == 200 && data['data'] is Map<String, dynamic>) {
+      return OptionsCoachResponse.fromJson(
+        Map<String, dynamic>.from(data['data'] as Map),
+      );
+    }
+    throw ApiException(
+      _extractErrorMessage(response, 'Failed to load options coach plan'),
       statusCode: response.statusCode,
     );
   }

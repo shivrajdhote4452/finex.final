@@ -11,6 +11,7 @@ import 'goals_screen.dart';
 import 'spending_screen.dart';
 import 'settings_screen.dart';
 import 'learn_screen.dart';
+import 'options_coach_screen.dart';
 
 class MobileMoreScreen extends StatelessWidget {
   final VoidCallback? onLogout;
@@ -120,6 +121,19 @@ class MobileMoreScreen extends StatelessWidget {
         ),
         const SizedBox(height: 10),
 
+        _buildModuleItem(
+          icon: Icons.psychology_outlined,
+          title: "Options Coach (Educational)",
+          subtitle: "Defined-risk spreads & payoff explorer",
+          badge: "Options",
+          badgeColor: TerminalColors.action,
+          onTap: () {
+            Navigator.push(
+              context,
+              MaterialPageRoute(builder: (context) => const OptionsCoachScreen()),
+            );
+          },
+        ),
         _buildModuleItem(
           icon: Icons.school_outlined,
           title: "Guided Learning Path",
