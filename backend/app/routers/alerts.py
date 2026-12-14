@@ -31,7 +31,7 @@ from backend.app.domain.alerts_service import (
     AlertRuleUpdate,
     AlertsService,
 )
-from backend.app.models.alerts import AlertEvent, AlertRule, Notification
+from backend.app.models.alerts import AlertRule, Notification
 from backend.app.routers.auth import extract_authenticated_user_id, get_current_user_id
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select, update
