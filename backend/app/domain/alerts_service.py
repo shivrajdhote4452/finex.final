@@ -355,10 +355,12 @@ class AlertsService:
                     id=event_id,
                     user_id=user_id,
                     rule_id=rule.id,
+                    event_type=rtype,
                     dedupe_key=dedupe_key,
                     title=title,
                     message=msg,
                     triggered_value=current_val,
+                    threshold_value=thresh,
                     created_at=now,
                 )
                 try:
@@ -526,7 +528,7 @@ async def evaluate_live_price_tick(
             events = await svc.evaluate_rules(session, uid, quotes)
             for ev in events:
                 ev["alert_id"] = ev.get("rule_id")
-                ev["type"] = ev.get("event_type")
+                ev["type"] = "alert_triggered"
             all_events.extend(events)
         return all_events
 
