@@ -94,7 +94,7 @@ async def submit_paper_order(
     try:
         result = await engine.execute_order_db(user_id, payload, db=db)
         data = result.model_dump(mode="json")
-        AlertsService().emit_order_event_notification(user_id, data)
+        await AlertsService().emit_order_event_notification(db, user_id, data)
         for num_field in [
             "fill_price",
             "price",

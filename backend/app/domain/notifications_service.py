@@ -13,10 +13,8 @@ Coordinates:
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
-from backend.app.domain.alerts_service import (
-    _DELIVERY_ATTEMPTS_STORE,
-    _NOTIFICATIONS_STORE,
-)
+_DELIVERY_ATTEMPTS_STORE: Dict[str, List[Dict[str, Any]]] = {}
+_NOTIFICATIONS_STORE: Dict[str, Dict[str, Any]] = {}
 
 
 class NotificationsService:

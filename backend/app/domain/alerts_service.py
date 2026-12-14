@@ -1,14 +1,11 @@
-"""Alerts Service and Deterministic Rule Evaluation Engine.
-
-Task ID: S6-API-01, S6-DAT-03
-Author: Shivraj Dhote
-Date: 16 October 2026
+"""Alerts Service and Deterministic Rule Evaluation Engine (DB-persisted).
 
 Coordinates:
 1. Alert Rule CRUD (Create, Read, Update, Deactivate, Delete).
-2. Rule types: PRICE_ABOVE, PRICE_BELOW, PERCENT_CHANGE_UP, PERCENT_CHANGE_DOWN, CONCENTRATION_EXCEEDED, RISK_CHANGE.
+2. Rule types: PRICE_ABOVE, PRICE_BELOW, PERCENT_CHANGE_UP, PERCENT_CHANGE_DOWN,
+   CONCENTRATION_EXCEEDED, RISK_CHANGE, RISK_MISMATCH, STALE_DATA, ORDER_EVENTS.
 3. Strict deterministic rule evaluation against market observations.
-4. Cooldown enforcement and duplicate event suppression.
+4. Cooldown enforcement and DB-backed duplicate event suppression.
 5. Emits AlertEvents and auto-creates in-app Notifications.
 """
 
@@ -17,19 +14,17 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
+from backend.app.models.alerts import AlertEvent, AlertRule, Notification
 from pydantic import BaseModel, Field, field_validator
-
-# In-memory operational store for isolated testing/development baseline
-_ALERT_RULES_STORE: Dict[str, Dict[str, Any]] = {}  # rule_id -> rule_dict
-_ALERT_EVENTS_STORE: Dict[str, Dict[str, Any]] = {}  # event_id -> event_dict
-_NOTIFICATIONS_STORE: Dict[str, Dict[str, Any]] = {}  # notif_id -> notif_dict
-_DELIVERY_ATTEMPTS_STORE: Dict[str, List[Dict[str, Any]]] = {}  # notif_id -> list of attempts
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 class AlertRuleCreate(BaseModel):
     rule_type: str = Field(
         ...,
-        description="'PRICE_ABOVE', 'PRICE_BELOW', 'PERCENT_CHANGE_UP', 'PERCENT_CHANGE_DOWN', 'CONCENTRATION_EXCEEDED', 'RISK_CHANGE'",
+        description="'PRICE_ABOVE', 'PRICE_BELOW', 'PERCENT_CHANGE_UP', 'PERCENT_CHANGE_DOWN', 'CONCENTRATION_EXCEEDED', 'RISK_CHANGE', 'RISK_MISMATCH', 'STALE_DATA', 'ORDER_EVENTS'",
     )
     symbol: Optional[str] = Field(None, description="Security symbol for price alerts")
     comparison_operator: str = Field(..., description="'>=', '<=', '>', '<', '='")
@@ -61,10 +56,64 @@ class AlertRuleUpdate(BaseModel):
         return v
 
 
-class AlertsService:
-    """Manages alert rules and executes deterministic evaluations."""
+def _rule_to_dict(row: AlertRule) -> Dict[str, Any]:
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "rule_type": row.rule_type,
+        "symbol": row.symbol,
+        "comparison_operator": row.comparison_operator,
+        "threshold_value": Decimal(str(row.threshold_value)),
+        "threshold_unit": row.threshold_unit,
+        "cooldown_minutes": row.cooldown_minutes,
+        "is_active": row.is_active,
+        "last_triggered_at": row.last_triggered_at.isoformat() if row.last_triggered_at else None,
+        "created_at": row.created_at.isoformat(),
+        "updated_at": row.updated_at.isoformat(),
+    }
 
-    def create_rule(self, user_id: str, payload: AlertRuleCreate) -> Dict[str, Any]:
+
+def _event_to_dict(
+    row: AlertEvent,
+    *,
+    event_type: str,
+    symbol: Optional[str],
+    threshold_value: Decimal,
+) -> Dict[str, Any]:
+    return {
+        "id": row.id,
+        "rule_id": row.rule_id,
+        "user_id": row.user_id,
+        "event_type": event_type,
+        "symbol": symbol,
+        "triggered_value": Decimal(str(row.current_value)) if row.current_value is not None else Decimal("0.00"),
+        "threshold_value": threshold_value,
+        "title": row.title,
+        "message": row.message,
+        "dedupe_key": row.dedupe_key,
+        "created_at": row.created_at.isoformat(),
+    }
+
+
+def _notif_to_dict(row: Notification) -> Dict[str, Any]:
+    return {
+        "id": row.id,
+        "user_id": row.user_id,
+        "alert_event_id": row.alert_event_id,
+        "category": row.category,
+        "title": row.title,
+        "body": row.body,
+        "dedupe_key": row.dedupe_key,
+        "is_read": row.is_read,
+        "read_at": row.read_at.isoformat() if row.read_at else None,
+        "created_at": row.created_at.isoformat(),
+    }
+
+
+class AlertsService:
+    """Manages alert rules and executes deterministic evaluations backed by SQLAlchemy."""
+
+    async def create_rule(self, db: AsyncSession, user_id: str, payload: AlertRuleCreate) -> Dict[str, Any]:
         valid_types = {
             "PRICE_ABOVE",
             "PRICE_BELOW",
@@ -92,83 +141,95 @@ class AlertsService:
 
         rule_id = f"rule-{uuid.uuid4().hex[:12]}"
         now = datetime.now(timezone.utc)
-        rule = {
-            "id": rule_id,
-            "user_id": user_id,
-            "rule_type": payload.rule_type,
-            "symbol": payload.symbol.upper() if payload.symbol else None,
-            "comparison_operator": payload.comparison_operator,
-            "threshold_value": payload.threshold_value,
-            "threshold_unit": payload.threshold_unit,
-            "cooldown_minutes": payload.cooldown_minutes,
-            "is_active": True,
-            "last_triggered_at": None,
-            "created_at": now.isoformat(),
-            "updated_at": now.isoformat(),
-        }
-        _ALERT_RULES_STORE[rule_id] = rule
-        return rule
+        row = AlertRule(
+            id=rule_id,
+            user_id=user_id,
+            rule_type=payload.rule_type,
+            symbol=payload.symbol.upper() if payload.symbol else None,
+            comparison_operator=payload.comparison_operator,
+            threshold_value=payload.threshold_value,
+            threshold_unit=payload.threshold_unit,
+            cooldown_minutes=payload.cooldown_minutes,
+            is_active=True,
+            last_triggered_at=None,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(row)
+        await db.commit()
+        await db.refresh(row)
+        return _rule_to_dict(row)
 
-    def get_user_rules(self, user_id: str, active_only: bool = False) -> List[Dict[str, Any]]:
-        rules = [
-            r for r in _ALERT_RULES_STORE.values() if r["user_id"] == user_id and (not active_only or r["is_active"])
-        ]
-        return sorted(rules, key=lambda x: x["created_at"], reverse=True)
+    async def get_user_rules(self, db: AsyncSession, user_id: str, active_only: bool = False) -> List[Dict[str, Any]]:
+        stmt = select(AlertRule).where(AlertRule.user_id == user_id)
+        if active_only:
+            stmt = stmt.where(AlertRule.is_active.is_(True))
+        stmt = stmt.order_by(AlertRule.created_at.desc())
+        rows = (await db.execute(stmt)).scalars().all()
+        return [_rule_to_dict(r) for r in rows]
 
-    def get_rule_by_id(self, user_id: str, rule_id: str) -> Optional[Dict[str, Any]]:
-        rule = _ALERT_RULES_STORE.get(rule_id)
-        if not rule or rule["user_id"] != user_id:
-            return None
-        return rule
+    async def get_rule_by_id(self, db: AsyncSession, user_id: str, rule_id: str) -> Optional[Dict[str, Any]]:
+        stmt = select(AlertRule).where(AlertRule.id == rule_id, AlertRule.user_id == user_id)
+        row = (await db.execute(stmt)).scalar_one_or_none()
+        return _rule_to_dict(row) if row else None
 
-    def update_rule(self, user_id: str, rule_id: str, payload: AlertRuleUpdate) -> Dict[str, Any]:
-        rule = self.get_rule_by_id(user_id, rule_id)
-        if not rule:
-            raise KeyError(f"Rule {rule_id} not found or unauthorized.")
+    async def update_rule(
+        self, db: AsyncSession, user_id: str, rule_id: str, payload: AlertRuleUpdate
+    ) -> Dict[str, Any]:
+        stmt = select(AlertRule).where(AlertRule.id == rule_id, AlertRule.user_id == user_id)
+        row = (await db.execute(stmt)).scalar_one_or_none()
+        if not row:
+            raise ValueError(f"Alert rule {rule_id} not found or access denied.")
 
         if payload.threshold_value is not None:
-            rule["threshold_value"] = payload.threshold_value
+            if row.rule_type == "STALE_DATA" and (
+                payload.threshold_value < Decimal("1") or payload.threshold_value > Decimal("1440")
+            ):
+                raise ValueError("STALE_DATA threshold_value must be between 1 and 1440 minutes.")
+            row.threshold_value = payload.threshold_value
         if payload.comparison_operator is not None:
             if payload.comparison_operator not in {">=", "<=", ">", "<", "="}:
                 raise ValueError(f"Invalid comparison operator: {payload.comparison_operator}")
-            rule["comparison_operator"] = payload.comparison_operator
+            row.comparison_operator = payload.comparison_operator
         if payload.cooldown_minutes is not None:
-            rule["cooldown_minutes"] = payload.cooldown_minutes
+            row.cooldown_minutes = payload.cooldown_minutes
         if payload.is_active is not None:
-            rule["is_active"] = payload.is_active
+            row.is_active = payload.is_active
 
-        rule["updated_at"] = datetime.now(timezone.utc).isoformat()
-        _ALERT_RULES_STORE[rule_id] = rule
-        return rule
+        row.updated_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(row)
+        return _rule_to_dict(row)
 
-    def deactivate_rule(self, user_id: str, rule_id: str) -> Dict[str, Any]:
-        return self.update_rule(user_id, rule_id, AlertRuleUpdate(is_active=False))
+    async def deactivate_rule(self, db: AsyncSession, user_id: str, rule_id: str) -> Dict[str, Any]:
+        return await self.update_rule(db, user_id, rule_id, AlertRuleUpdate(is_active=False))
 
-    def delete_rule(self, user_id: str, rule_id: str) -> bool:
-        rule = self.get_rule_by_id(user_id, rule_id)
-        if not rule:
-            return False
-        del _ALERT_RULES_STORE[rule_id]
-        return True
+    async def delete_rule(self, db: AsyncSession, user_id: str, rule_id: str) -> bool:
+        stmt = delete(AlertRule).where(AlertRule.id == rule_id, AlertRule.user_id == user_id)
+        res = await db.execute(stmt)
+        await db.commit()
+        return (res.rowcount or 0) > 0
 
-    def evaluate_rules(
+    async def evaluate_rules(
         self,
+        db: AsyncSession,
         user_id: str,
         current_quotes: Dict[str, Dict[str, Any]],
         portfolio_metrics: Optional[Dict[str, Any]] = None,
     ) -> List[Dict[str, Any]]:
         """Evaluates all active rules for the user against current market observations and portfolio."""
-        rules = self.get_user_rules(user_id, active_only=True)
-        triggered_events = []
+        stmt = select(AlertRule).where(AlertRule.user_id == user_id, AlertRule.is_active.is_(True))
+        rules = (await db.execute(stmt)).scalars().all()
+        triggered_events: List[Dict[str, Any]] = []
         now = datetime.now(timezone.utc)
 
         for rule in rules:
-            cooldown_min = rule.get("cooldown_minutes", 60)
-            last_trig = rule.get("last_triggered_at")
-            if last_trig:
-                last_dt = datetime.fromisoformat(last_trig)
+            cooldown_min = rule.cooldown_minutes or 60
+            if rule.last_triggered_at:
+                last_dt = rule.last_triggered_at
+                if last_dt.tzinfo is None:
+                    last_dt = last_dt.replace(tzinfo=timezone.utc)
                 if now - last_dt < timedelta(minutes=cooldown_min):
-                    # In cooldown; suppress duplicate event
                     continue
 
             triggered = False
@@ -176,10 +237,10 @@ class AlertsService:
             title = ""
             msg = ""
 
-            rtype = rule["rule_type"]
-            sym = rule.get("symbol")
-            thresh = rule["threshold_value"]
-            op = rule["comparison_operator"]
+            rtype = rule.rule_type
+            sym = rule.symbol
+            thresh = Decimal(str(rule.threshold_value))
+            op = rule.comparison_operator
 
             if rtype in ("PRICE_ABOVE", "PRICE_BELOW", "PERCENT_CHANGE_UP", "PERCENT_CHANGE_DOWN"):
                 quote = current_quotes.get(sym) if sym else None
@@ -211,7 +272,6 @@ class AlertsService:
                     msg = f"{sym} dropped by {change_pct:.2f}%, reaching your downside notification floor."
 
             elif rtype == "CONCENTRATION_EXCEEDED" and portfolio_metrics:
-                # Top holding concentration percentage check
                 top_conc = Decimal(str(portfolio_metrics.get("top_holding_pct", "0.0")))
                 current_val = top_conc
                 triggered = top_conc >= thresh
@@ -270,225 +330,176 @@ class AlertsService:
                         )
 
             if triggered:
-                # Dedupe key: rule_id + date + 4-hour window
                 window_bucket = now.strftime("%Y-%m-%d-%H")
-                dedupe_key = f"{rule['id']}:{sym or 'ALL'}:{window_bucket}"
-
-                if dedupe_key in [e["dedupe_key"] for e in _ALERT_EVENTS_STORE.values()]:
-                    continue
+                dedupe_key = f"{rule.id}:{sym or 'ALL'}:{window_bucket}"
 
                 event_id = f"evt-{uuid.uuid4().hex[:12]}"
-                event = {
-                    "id": event_id,
-                    "rule_id": rule["id"],
-                    "user_id": user_id,
-                    "event_type": rtype,
-                    "symbol": sym,
-                    "triggered_value": current_val,
-                    "threshold_value": thresh,
-                    "title": title,
-                    "message": msg,
-                    "dedupe_key": dedupe_key,
-                    "created_at": now.isoformat(),
-                }
-                _ALERT_EVENTS_STORE[event_id] = event
-                rule["last_triggered_at"] = now.isoformat()
-                rule["updated_at"] = now.isoformat()
-                _ALERT_RULES_STORE[rule["id"]] = rule
-                triggered_events.append(event)
+                event_row = AlertEvent(
+                    id=event_id,
+                    user_id=user_id,
+                    rule_id=rule.id,
+                    dedupe_key=dedupe_key,
+                    title=title,
+                    message=msg,
+                    current_value=current_val,
+                    created_at=now,
+                )
+                try:
+                    async with db.begin_nested():
+                        db.add(event_row)
+                        await db.flush()
+                except IntegrityError:
+                    # Dedupe constraint hit; treat as already-exists
+                    continue
 
-                # Auto-generate in-app notification
+                rule.last_triggered_at = now
+                rule.updated_at = now
+
                 notif_id = f"notif-{uuid.uuid4().hex[:12]}"
                 category = "PRICE_ALERT" if rtype.startswith("PRICE_") or "PERCENT" in rtype else "PORTFOLIO_RISK"
-                notif = {
-                    "id": notif_id,
-                    "user_id": user_id,
-                    "alert_event_id": event_id,
-                    "category": category,
-                    "title": title,
-                    "body": msg,
-                    "is_read": False,
-                    "read_at": None,
-                    "created_at": now.isoformat(),
-                }
-                _NOTIFICATIONS_STORE[notif_id] = notif
+                notif_row = Notification(
+                    id=notif_id,
+                    user_id=user_id,
+                    alert_event_id=event_id,
+                    category=category,
+                    title=title,
+                    body=msg,
+                    dedupe_key=None,
+                    is_read=False,
+                    read_at=None,
+                    created_at=now,
+                )
+                db.add(notif_row)
+                triggered_events.append(_event_to_dict(event_row, event_type=rtype, symbol=sym, threshold_value=thresh))
 
-                # Record delivery attempt (IN_APP guaranteed, PUSH_FCM mock)
-                attempt_id = f"att-{uuid.uuid4().hex[:12]}"
-                attempt = {
-                    "id": attempt_id,
-                    "notification_id": notif_id,
-                    "channel": "IN_APP",
-                    "attempt_status": "SUCCESS",
-                    "attempt_number": 1,
-                    "error_message": None,
-                    "attempted_at": now.isoformat(),
-                }
-                _DELIVERY_ATTEMPTS_STORE.setdefault(notif_id, []).append(attempt)
-
+        await db.commit()
         return triggered_events
 
-    def emit_order_event_notification(
+    async def emit_order_event_notification(
         self,
+        db: AsyncSession,
         user_id: str,
         order_data: Dict[str, Any],
     ) -> Optional[Dict[str, Any]]:
-        """Emit exactly one in-app notification for a FILLED or REJECTED order when ORDER_EVENTS is enabled."""
-        status = str(order_data.get("status") or "").upper()
+        """Create exactly one in-app notification for a filled/rejected order when ORDER_EVENTS is enabled."""
+        status = str(order_data.get("status", "")).upper()
         if status not in ("FILLED", "REJECTED"):
             return None
 
-        order_id = str(order_data.get("order_id") or order_data.get("id") or "")
+        order_id = str(order_data.get("order_id") or order_data.get("id") or "").strip()
         if not order_id:
             return None
 
-        active_rules = [
-            r for r in self.get_user_rules(user_id, active_only=True) if r.get("rule_type") == "ORDER_EVENTS"
-        ]
-        if not active_rules:
+        stmt = select(AlertRule).where(
+            AlertRule.user_id == user_id,
+            AlertRule.rule_type == "ORDER_EVENTS",
+            AlertRule.is_active.is_(True),
+        )
+        enabled = (await db.execute(stmt)).scalar_one_or_none()
+        if not enabled:
             return None
 
-        dedupe_key = f"order_event:{user_id}:{order_id}"
-        if any(n.get("dedupe_key") == dedupe_key for n in _NOTIFICATIONS_STORE.values()):
-            return None
-
-        symbol = str(order_data.get("symbol") or "").upper()
-        side = str(order_data.get("side") or "").upper()
-        qty = order_data.get("quantity")
+        dedupe_key = f"order_event:{user_id}:{order_id}:{status}"
+        symbol = str(order_data.get("symbol", "")).upper()
+        side = str(order_data.get("side", "")).upper()
+        qty = order_data.get("quantity", 0)
         if status == "FILLED":
-            fill_price = order_data.get("fill_price")
-            price_str = f" at ₹{float(fill_price):,.2f}" if fill_price is not None else ""
-            title = f"Order Filled: {side} {qty} {symbol}"
-            body = f"Simulated order {order_id}: {side} {qty} {symbol} — FILLED{price_str}."
+            fill_price = order_data.get("executed_price") or order_data.get("price") or "N/A"
+            title = f"Paper Order Filled: {side} {qty} {symbol}"
+            body = f"Simulated {side} order for {qty} {symbol} was FILLED at ₹{fill_price}."
         else:
-            reason = order_data.get("rejection_reason") or order_data.get("reason") or "Order rejected"
-            title = f"Order Rejected: {side} {qty} {symbol}"
-            body = f"Simulated order {order_id}: {side} {qty} {symbol} — REJECTED ({reason})."
+            reason = order_data.get("rejection_reason") or "Order rejected"
+            title = f"Paper Order Rejected: {side} {qty} {symbol}"
+            body = f"Simulated {side} order for {qty} {symbol} was REJECTED: {reason}."
 
         now = datetime.now(timezone.utc)
         notif_id = f"notif-{uuid.uuid4().hex[:12]}"
-        notif = {
-            "id": notif_id,
-            "user_id": user_id,
-            "alert_event_id": None,
-            "category": "ORDER_EVENT",
-            "title": title,
-            "body": body,
-            "dedupe_key": dedupe_key,
-            "is_read": False,
-            "read_at": None,
-            "created_at": now.isoformat(),
-        }
-        _NOTIFICATIONS_STORE[notif_id] = notif
-        return notif
+        notif_row = Notification(
+            id=notif_id,
+            user_id=user_id,
+            alert_event_id=None,
+            category="ORDER_EVENT",
+            title=title,
+            body=body,
+            dedupe_key=dedupe_key,
+            is_read=False,
+            read_at=None,
+            created_at=now,
+        )
+        try:
+            async with db.begin_nested():
+                db.add(notif_row)
+                await db.flush()
+            await db.commit()
+        except IntegrityError:
+            return None
 
-    def get_user_notifications(self, user_id: str, unread_only: bool = False) -> List[Dict[str, Any]]:
-        """CH-09: Retrieve in-app notifications for authenticated user."""
-        notifs = [n for n in _NOTIFICATIONS_STORE.values() if n["user_id"] == user_id]
+        return _notif_to_dict(notif_row)
+
+    async def get_user_notifications(
+        self,
+        db: AsyncSession,
+        user_id: str,
+        unread_only: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> List[Dict[str, Any]]:
+        safe_limit = max(1, min(limit, 200))
+        safe_offset = max(0, offset)
+        stmt = select(Notification).where(Notification.user_id == user_id)
         if unread_only:
-            notifs = [n for n in notifs if not n["is_read"]]
-        notifs.sort(key=lambda x: x["created_at"], reverse=True)
-        return notifs
+            stmt = stmt.where(Notification.is_read.is_(False))
+        stmt = stmt.order_by(Notification.created_at.desc()).limit(safe_limit).offset(safe_offset)
+        rows = (await db.execute(stmt)).scalars().all()
+        return [_notif_to_dict(n) for n in rows]
 
-    def mark_notification_read(self, user_id: str, notif_id: str) -> bool:
-        """Mark single notification as read."""
-        n = _NOTIFICATIONS_STORE.get(notif_id)
-        if n and n["user_id"] == user_id:
-            n["is_read"] = True
-            n["read_at"] = datetime.now(timezone.utc).isoformat()
-            return True
-        return False
+    async def mark_notification_read(self, db: AsyncSession, user_id: str, notif_id: str) -> bool:
+        now = datetime.now(timezone.utc)
+        stmt = (
+            update(Notification)
+            .where(Notification.id == notif_id, Notification.user_id == user_id)
+            .values(is_read=True, read_at=now)
+        )
+        res = await db.execute(stmt)
+        await db.commit()
+        return (res.rowcount or 0) > 0
 
-    def mark_all_notifications_read(self, user_id: str) -> int:
-        """Mark all notifications as read for user."""
-        count = 0
-        now_str = datetime.now(timezone.utc).isoformat()
-        for n in _NOTIFICATIONS_STORE.values():
-            if n["user_id"] == user_id and not n["is_read"]:
-                n["is_read"] = True
-                n["read_at"] = now_str
-                count += 1
-        return count
+    async def mark_all_notifications_read(self, db: AsyncSession, user_id: str) -> int:
+        now = datetime.now(timezone.utc)
+        stmt = (
+            update(Notification)
+            .where(Notification.user_id == user_id, Notification.is_read.is_(False))
+            .values(is_read=True, read_at=now)
+        )
+        res = await db.execute(stmt)
+        await db.commit()
+        return res.rowcount or 0
 
 
-_LIVE_EVAL_THROTTLE: Dict[str, float] = {}
+_LIVE_EVAL_THROTTLE: Dict[str, datetime] = {}
 
 
 async def evaluate_live_price_tick(
     symbol: str,
-    ltp: float,
-    db: Any,
-    throttle_seconds: float = 1.0,
-) -> List[Dict[str, Any]]:
-    """Evaluate active DB alert rules for a live price tick with per-symbol throttling and one-shot idempotency."""
-    import time
-    from decimal import Decimal
+    price: float,
+    change_percent: float = 0.0,
+) -> int:
+    """Evaluate active alert rules for a live price tick across all users with matching rules."""
+    from backend.app.database import AsyncSessionLocal
 
-    from backend.app.models.alerts import AlertRule, Notification
-    from sqlalchemy import select
-
-    clean_sym = symbol.upper().replace(".NS", "").replace("NSE:", "").strip()
-    if not clean_sym or ltp <= 0:
-        return []
-
-    now_mono = time.monotonic()
-    last_eval = _LIVE_EVAL_THROTTLE.get(clean_sym, 0.0)
-    if throttle_seconds > 0 and (now_mono - last_eval) < throttle_seconds:
-        return []
-    _LIVE_EVAL_THROTTLE[clean_sym] = now_mono
-
-    ltp_dec = Decimal(str(ltp))
-    stmt = select(AlertRule).where(AlertRule.symbol == clean_sym, AlertRule.is_active.is_(True)).with_for_update()
-    res = await db.execute(stmt)
-    rules = res.scalars().all()
-    if not rules:
-        return []
-
-    now_utc = datetime.now(timezone.utc)
-    triggered_events: List[Dict[str, Any]] = []
-
-    for rule in rules:
-        op = str(getattr(rule, "comparison_operator", ">=") or ">=").strip()
-        target = Decimal(str(rule.threshold_value))
-        matched = (
-            (op == ">=" and ltp_dec >= target)
-            or (op == ">" and ltp_dec > target)
-            or (op == "<=" and ltp_dec <= target)
-            or (op == "<" and ltp_dec < target)
-        )
-        if not matched:
-            continue
-
-        # One-shot atomic deactivation so repeated ticks never fire duplicate notifications
-        rule.is_active = False
-        rule.last_triggered_at = now_utc
-
-        title = f"Price Alert Triggered: {clean_sym}"
-        body = f"{clean_sym} reached ₹{float(ltp_dec):,.2f} ({op} ₹{float(target):,.2f})"
-        notif = Notification(
-            id=str(uuid.uuid4()),
-            user_id=rule.user_id,
-            title=title,
-            body=body,
-            category="PRICE_ALERT",
-            is_read=False,
-            created_at=now_utc,
-        )
-        db.add(notif)
-        triggered_events.append(
-            {
-                "type": "alert_triggered",
-                "alert_id": rule.id,
-                "user_id": rule.user_id,
-                "symbol": clean_sym,
-                "condition": op,
-                "target_price": float(target),
-                "triggered_ltp": float(ltp_dec),
-                "triggered_at": now_utc.isoformat(),
-            }
-        )
-
-    if triggered_events:
-        await db.commit()
-
-    return triggered_events
+    sym = symbol.upper()
+    quotes = {
+        sym: {
+            "price": price,
+            "change_percent": change_percent,
+        }
+    }
+    triggered_count = 0
+    async with AsyncSessionLocal() as db:
+        stmt = select(AlertRule.user_id).where(AlertRule.symbol == sym, AlertRule.is_active.is_(True)).distinct()
+        user_ids = (await db.execute(stmt)).scalars().all()
+        svc = AlertsService()
+        for uid in user_ids:
+            events = await svc.evaluate_rules(db, uid, quotes)
+            triggered_count += len(events)
+    return triggered_count

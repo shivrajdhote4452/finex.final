@@ -15,10 +15,12 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     Text,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -29,8 +31,10 @@ class AlertRule(Base):
 
     __tablename__ = "alert_rules"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
     rule_type: Mapped[str] = mapped_column(String(32), nullable=False)
     symbol: Mapped[Optional[str]] = mapped_column(String(20), nullable=True, index=True)
     comparison_operator: Mapped[str] = mapped_column(String(8), nullable=False)
@@ -52,18 +56,17 @@ class AlertEvent(Base):
 
     __tablename__ = "alert_events"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    rule_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("alert_rules.id", ondelete="CASCADE"), nullable=False, index=True
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    rule_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("alert_rules.id", ondelete="SET NULL"), nullable=True, index=True
     )
-    user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    event_type: Mapped[str] = mapped_column(String(32), nullable=False)
-    symbol: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    triggered_value: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
-    threshold_value: Mapped[Decimal] = mapped_column(Numeric(14, 4), nullable=False)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    current_value: Mapped[Optional[Decimal]] = mapped_column(Numeric(20, 6), nullable=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
-    dedupe_key: Mapped[str] = mapped_column(String(128), nullable=False, unique=True, index=True)
+    dedupe_key: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=datetime.utcnow, index=True
     )
@@ -76,15 +79,28 @@ class Notification(Base):
     """In-app and notification-center user message."""
 
     __tablename__ = "notifications"
-
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
-    alert_event_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("alert_events.id", ondelete="SET NULL"), nullable=True
+    __table_args__ = (
+        Index(
+            "uq_notifications_user_dedupe_not_null",
+            "user_id",
+            "dedupe_key",
+            unique=True,
+            postgresql_where=text("dedupe_key IS NOT NULL"),
+            sqlite_where=text("dedupe_key IS NOT NULL"),
+        ),
     )
-    category: Mapped[str] = mapped_column(String(32), nullable=False)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(64), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    alert_event_id: Mapped[Optional[str]] = mapped_column(
+        String(64), ForeignKey("alert_events.id", ondelete="SET NULL"), nullable=True
+    )
+    category: Mapped[str] = mapped_column(String(48), nullable=False)
     title: Mapped[str] = mapped_column(String(255), nullable=False)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    dedupe_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, index=True)
     read_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(

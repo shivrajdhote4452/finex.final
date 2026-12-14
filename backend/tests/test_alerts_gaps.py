@@ -6,9 +6,6 @@ from decimal import Decimal
 
 import pytest
 from backend.app.domain.alerts_service import (
-    _ALERT_EVENTS_STORE,
-    _ALERT_RULES_STORE,
-    _NOTIFICATIONS_STORE,
     AlertRuleCreate,
     AlertsService,
 )
