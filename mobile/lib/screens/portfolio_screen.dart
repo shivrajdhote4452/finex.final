@@ -2,9 +2,11 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../models/portfolio_intelligence.dart';
+import '../models/trading_analytics.dart';
 import '../services/api_client.dart';
 import '../theme/terminal_theme.dart';
 import '../widgets/portfolio_health_section.dart';
+import '../widgets/trading_analytics_section.dart';
 import '../widgets/quick_trade_modal.dart';
 import '../widgets/recent_transactions_feed.dart';
 import '../widgets/skeleton_loader.dart';
@@ -32,6 +34,9 @@ class _MobilePortfolioScreenState extends State<MobilePortfolioScreen> {
   PortfolioIntelligenceReport? _healthReport;
   bool _healthLoading = true;
   String? _healthError;
+  TradingAnalyticsReport? _analyticsReport;
+  bool _analyticsLoading = true;
+  String? _analyticsError;
 
   final _currencyFmt = NumberFormat.currency(symbol: '₹ ', locale: 'en_IN', decimalDigits: 2);
 
@@ -40,6 +45,30 @@ class _MobilePortfolioScreenState extends State<MobilePortfolioScreen> {
     super.initState();
     _loadPortfolio();
     _loadPortfolioHealth();
+    _loadTradingAnalytics();
+  }
+
+  Future<void> _loadTradingAnalytics() async {
+    setState(() {
+      _analyticsLoading = true;
+      _analyticsError = null;
+    });
+    try {
+      final report = await apiClient.getTradingAnalytics();
+      if (mounted) {
+        setState(() {
+          _analyticsReport = report;
+          _analyticsLoading = false;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _analyticsError = e.toString();
+          _analyticsLoading = false;
+        });
+      }
+    }
   }
 
   Future<void> _loadPortfolioHealth() async {
@@ -794,6 +823,12 @@ class _MobilePortfolioScreenState extends State<MobilePortfolioScreen> {
               isLoading: _healthLoading,
               error: _healthError,
               onRetry: _loadPortfolioHealth,
+            ),
+            TradingAnalyticsSection(
+              report: _analyticsReport,
+              isLoading: _analyticsLoading,
+              error: _analyticsError,
+              onRetry: _loadTradingAnalytics,
             ),
             const SizedBox(height: 20),
             ],
