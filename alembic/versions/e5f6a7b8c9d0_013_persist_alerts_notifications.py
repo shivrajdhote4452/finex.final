@@ -7,7 +7,7 @@ Create Date: 2026-12-14
 
 import sqlalchemy as sa
 
-from alembic import op
+from alembic import context, op
 
 revision = "e5f6a7b8c9d0"
 down_revision = "d4e5f6a7b8c9"
@@ -16,10 +16,10 @@ depends_on = None
 
 
 def upgrade() -> None:
-    bind = op.get_bind()
-    inspector = sa.inspect(bind)
+    is_offline = context.is_offline_mode()
+    inspector = None if is_offline else sa.inspect(op.get_bind())
 
-    if not inspector.has_table("alert_rules"):
+    if is_offline or not inspector.has_table("alert_rules"):
         op.create_table(
             "alert_rules",
             sa.Column("id", sa.String(length=64), nullable=False),
@@ -39,7 +39,7 @@ def upgrade() -> None:
         )
         op.create_index("ix_alert_rules_user_active", "alert_rules", ["user_id", "is_active"], unique=False)
 
-    if not inspector.has_table("alert_events"):
+    if is_offline or not inspector.has_table("alert_events"):
         op.create_table(
             "alert_events",
             sa.Column("id", sa.String(length=64), nullable=False),
@@ -57,7 +57,7 @@ def upgrade() -> None:
         )
         op.create_index("ix_alert_events_user_id", "alert_events", ["user_id"], unique=False)
 
-    if not inspector.has_table("notifications"):
+    if is_offline or not inspector.has_table("notifications"):
         op.create_table(
             "notifications",
             sa.Column("id", sa.String(length=64), nullable=False),
