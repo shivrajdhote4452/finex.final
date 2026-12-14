@@ -5,6 +5,7 @@ import { apiClient } from '../api/client';
 import { TableSkeleton } from '../components/common/Skeleton';
 import { FinExLiveChart } from '../components/market/FinExLiveChart';
 import { OptionChainView } from '../components/market/OptionChainView';
+import { OptionsCoachPanel } from '../components/market/OptionsCoachPanel';
 import { OptionTradeModal } from '../components/trading/OptionTradeModal';
 import { OptionContractData } from '../api/client';
 
@@ -1573,12 +1574,15 @@ export const MarketsScreen: React.FC<MarketsScreenProps> = ({ onNavigate, initia
       </div>
 
       {marketView === 'options' ? (
-        <OptionChainView
-          onOpenTrade={(contract, spot) => {
-            setSelectedOptionContract(contract);
-            setOptionSpot(spot);
-          }}
-        />
+        <>
+          <OptionChainView
+            onOpenTrade={(contract, spot) => {
+              setSelectedOptionContract(contract);
+              setOptionSpot(spot);
+            }}
+          />
+          <OptionsCoachPanel />
+        </>
       ) : marketView === 'indices' ? (
         <>
           {/* Indices Header */}
