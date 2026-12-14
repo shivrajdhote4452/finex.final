@@ -54,3 +54,30 @@ export function buildTradingAnalyticsViewModel(report: TradingAnalyticsReport): 
     unmatchedSymbols,
   };
 }
+
+export interface AllocationHistoryRow {
+  date: string;
+  cashPct: number;
+  equityPct: number;
+  cashLabel: string;
+  equityLabel: string;
+  totalValueText: string;
+}
+
+export function formatAllocationHistoryRows(
+  history: Array<{ date: string; cash_weight_pct: number; equity_weight_pct: number; total_value: number }> | null | undefined,
+): AllocationHistoryRow[] {
+  if (!history || history.length < 2) return [];
+  return history.map((pt) => {
+    const cashPct = Math.max(0, Math.min(100, Number(pt.cash_weight_pct) || 0));
+    const equityPct = Math.max(0, Math.min(100, Number(pt.equity_weight_pct) || 0));
+    return {
+      date: pt.date,
+      cashPct,
+      equityPct,
+      cashLabel: `${cashPct.toFixed(1)}%`,
+      equityLabel: `${equityPct.toFixed(1)}%`,
+      totalValueText: formatAnalyticsCurrency(pt.total_value),
+    };
+  });
+}

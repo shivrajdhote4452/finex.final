@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { apiClient, TradingAnalyticsReport } from '../../api/client';
-import { buildTradingAnalyticsViewModel, formatAnalyticsCurrency } from '../../domain/tradingAnalytics';
+import { buildTradingAnalyticsViewModel, formatAllocationHistoryRows, formatAnalyticsCurrency } from '../../domain/tradingAnalytics';
 import { CardSkeleton } from '../common/Skeleton';
 
 export const TradingAnalyticsPanel: React.FC = () => {
@@ -151,9 +151,53 @@ export const TradingAnalyticsPanel: React.FC = () => {
         </div>
       )}
 
-      <div style={{ padding: '12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-subtle)', marginBottom: '12px', fontSize: '12px', color: 'var(--text-muted)' }}>
-        <strong>Allocation History:</strong> {vm.allocationHistoryNote}
-      </div>
+      {(() => {
+        const historyRows = formatAllocationHistoryRows(report.allocation_history);
+        if (historyRows.length < 2) {
+          return (
+            <div style={{ padding: '12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-subtle)', marginBottom: '12px', fontSize: '12px', color: 'var(--text-muted)' }}>
+              <strong>Allocation History:</strong> {vm.allocationHistoryNote} Daily snapshots build up automatically as you view your portfolio.
+            </div>
+          );
+        }
+        return (
+          <div style={{ padding: '12px', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-subtle)', marginBottom: '12px', overflowX: 'auto' }}>
+            <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>
+              Allocation Over Time ({historyRows.length} days)
+            </div>
+            <table aria-label="Allocation history over time" style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px' }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: 'var(--text-muted)', borderBottom: '1px solid var(--border-subtle)' }}>
+                  <th style={{ padding: '4px 6px' }}>Date</th>
+                  <th style={{ padding: '4px 6px' }}>Equity / Cash</th>
+                  <th style={{ padding: '4px 6px' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historyRows.map((row) => (
+                  <tr key={row.date} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                    <td style={{ padding: '6px' }}>{row.date}</td>
+                    <td style={{ padding: '6px', minWidth: '140px' }}>
+                      <div
+                        role="img"
+                        aria-label={`${row.date}: Equity ${row.equityLabel}, Cash ${row.cashLabel}`}
+                        style={{ display: 'flex', height: '8px', borderRadius: '4px', overflow: 'hidden', backgroundColor: 'var(--bg-surface)', marginBottom: '4px' }}
+                      >
+                        <div style={{ width: `${row.equityPct}%`, backgroundColor: 'var(--accent-primary)' }} />
+                        <div style={{ width: `${row.cashPct}%`, backgroundColor: 'var(--text-muted)' }} />
+                      </div>
+                      <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+                        Equity {row.equityLabel} · Cash {row.cashLabel}
+                      </span>
+                    </td>
+                    <td style={{ padding: '6px', fontWeight: 600 }}>{row.totalValueText}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      })()}
 
       <p style={{ margin: 0, fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5 }}>
         {report.disclaimer}
