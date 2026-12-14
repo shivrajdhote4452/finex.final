@@ -502,9 +502,10 @@ _LIVE_EVAL_THROTTLE: Dict[str, datetime] = {}
 async def evaluate_live_price_tick(
     symbol: str,
     price: float,
+    db: Optional[AsyncSession] = None,
+    throttle_seconds: float = 30.0,
     change_percent: float = 0.0,
-    throttle_seconds: int = 30,
-) -> int:
+) -> List[Dict[str, Any]]:
     """Evaluate active alert rules for a live price tick across all users with matching rules."""
     from backend.app.database import AsyncSessionLocal
 
@@ -515,12 +516,20 @@ async def evaluate_live_price_tick(
             "change_percent": change_percent,
         }
     }
-    triggered_count = 0
-    async with AsyncSessionLocal() as db:
+
+    async def _run(session: AsyncSession) -> List[Dict[str, Any]]:
         stmt = select(AlertRule.user_id).where(AlertRule.symbol == sym, AlertRule.is_active.is_(True)).distinct()
-        user_ids = (await db.execute(stmt)).scalars().all()
+        user_ids = (await session.execute(stmt)).scalars().all()
         svc = AlertsService()
+        all_events: List[Dict[str, Any]] = []
         for uid in user_ids:
-            events = await svc.evaluate_rules(db, uid, quotes)
-            triggered_count += len(events)
-    return triggered_count
+            events = await svc.evaluate_rules(session, uid, quotes)
+            for ev in events:
+                ev["alert_id"] = ev.get("rule_id")
+            all_events.extend(events)
+        return all_events
+
+    if db is not None:
+        return await _run(db)
+    async with AsyncSessionLocal() as session:
+        return await _run(session)
