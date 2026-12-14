@@ -88,6 +88,13 @@ export interface TradingAnalyticsDataQuality {
   unmatched_sell_quantity_by_symbol: Record<string, number>;
 }
 
+export interface AllocationHistoryPoint {
+  date: string;
+  cash_weight_pct: number;
+  equity_weight_pct: number;
+  total_value: number;
+}
+
 export interface TradingAnalyticsReport {
   data_status: AnalyticsDataStatus;
   realised_pnl_total: number | null;
@@ -103,7 +110,7 @@ export interface TradingAnalyticsReport {
   filled_orders_count: number;
   first_trade_at: string | null;
   last_trade_at: string | null;
-  allocation_history: null;
+  allocation_history: AllocationHistoryPoint[] | null;
   allocation_history_note: string;
   data_quality: TradingAnalyticsDataQuality;
   disclaimer: string;

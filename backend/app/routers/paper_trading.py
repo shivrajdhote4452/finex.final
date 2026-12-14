@@ -18,6 +18,10 @@ from backend.app.core.envelope import create_response_envelope
 from backend.app.database import get_db
 from backend.app.dependencies import get_angel_adapter
 from backend.app.domain.alerts_service import AlertsService
+from backend.app.domain.allocation_snapshots_service import (
+    capture_daily_snapshot_if_missing,
+    get_allocation_history,
+)
 from backend.app.domain.paper_trading_service import (
     OptionOrderSubmitRequest,
     OrderSubmitRequest,
@@ -255,11 +259,29 @@ async def get_trading_analytics(
 
     summary = await engine.get_portfolio_summary_db(user_id, db=db)
     unrealised = summary.get("unrealized_pnl")
+    cash_bal = Decimal(str(summary.get("cash_balance", 0)))
+    raw_holdings = summary.get("holdings") or []
+    quotes_map = {
+        str(h.get("symbol", "")).upper(): {"price": h.get("current_price")}
+        for h in raw_holdings
+        if h.get("current_price") is not None
+    }
+    await capture_daily_snapshot_if_missing(
+        db,
+        user_id,
+        cash_balance=cash_bal,
+        holdings=raw_holdings,
+        quotes=quotes_map,
+    )
+    history = await get_allocation_history(db, user_id)
+
     report = compute_trading_analytics(
         orders=orders,
         unrealised_pnl=float(unrealised) if unrealised is not None else None,
     )
-    return create_response_envelope(data=report.model_dump(mode="json"), correlation_id=cid)
+    report_dict = report.model_dump(mode="json")
+    report_dict["allocation_history"] = history
+    return create_response_envelope(data=report_dict, correlation_id=cid)
 
 
 # =============================================================================
