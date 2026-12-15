@@ -29,6 +29,7 @@ class TradingAnalyticsViewModel {
   final int breakevenCount;
   final int filledOrdersCount;
   final List<MostTradedItem> mostTraded;
+  final List<AllocationHistoryPoint>? allocationHistory;
   final String allocationHistoryNote;
 
   const TradingAnalyticsViewModel({
@@ -44,8 +45,32 @@ class TradingAnalyticsViewModel {
     required this.breakevenCount,
     required this.filledOrdersCount,
     required this.mostTraded,
+    this.allocationHistory,
     required this.allocationHistoryNote,
   });
+}
+
+class FormattedAllocationRow {
+  final String date;
+  final String equityPctText;
+  final String cashPctText;
+  final String totalValueText;
+
+  const FormattedAllocationRow({
+    required this.date,
+    required this.equityPctText,
+    required this.cashPctText,
+    required this.totalValueText,
+  });
+}
+
+FormattedAllocationRow formatAllocationHistoryRow(AllocationHistoryPoint point) {
+  return FormattedAllocationRow(
+    date: point.date,
+    equityPctText: formatAnalyticsPercent(point.equityWeightPct),
+    cashPctText: formatAnalyticsPercent(point.cashWeightPct),
+    totalValueText: formatAnalyticsCurrency(point.totalValue),
+  );
 }
 
 TradingAnalyticsViewModel buildTradingAnalyticsViewModel(TradingAnalyticsReport report) {
@@ -62,6 +87,7 @@ TradingAnalyticsViewModel buildTradingAnalyticsViewModel(TradingAnalyticsReport 
     breakevenCount: report.breakevenCount,
     filledOrdersCount: report.filledOrdersCount,
     mostTraded: report.mostTraded,
+    allocationHistory: report.allocationHistory,
     allocationHistoryNote: report.allocationHistoryNote,
   );
 }
