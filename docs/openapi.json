@@ -512,6 +512,20 @@
         "title": "CsvTextUploadRequest",
         "type": "object"
       },
+      "DeleteAccountRequest": {
+        "properties": {
+          "confirm": {
+            "description": "Must be exactly 'DELETE' to confirm permanent account erasure.",
+            "title": "Confirm",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "title": "DeleteAccountRequest",
+        "type": "object"
+      },
       "DepositFundsRequest": {
         "properties": {
           "amount": {
@@ -6816,6 +6830,112 @@
         "summary": "Search Market Instruments",
         "tags": [
           "Market Data"
+        ]
+      }
+    },
+    "/api/v1/me/account": {
+      "delete": {
+        "description": "Permanently delete the authenticated user's account and all associated rows.",
+        "operationId": "delete_my_account_api_v1_me_account_delete",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete My Account",
+        "tags": [
+          "User Privacy"
+        ]
+      }
+    },
+    "/api/v1/me/data-export": {
+      "get": {
+        "description": "Export the authenticated user's own profile, paper-trading, alerts, and notifications as JSON.",
+        "operationId": "export_my_data_api_v1_me_data_export_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export My Data",
+        "tags": [
+          "User Privacy"
         ]
       }
     },
