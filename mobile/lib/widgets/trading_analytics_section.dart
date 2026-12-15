@@ -175,20 +175,108 @@ class TradingAnalyticsSection extends StatelessWidget {
             const SizedBox(height: 12),
           ],
 
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(10),
-            margin: const EdgeInsets.only(bottom: 10),
-            decoration: BoxDecoration(
-              color: elevated,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: border),
+          if (vm.allocationHistory != null && vm.allocationHistory!.isNotEmpty) ...[
+            Semantics(
+              label: 'Allocation over time chart and table',
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(
+                  color: elevated,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: border),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Allocation Over Time (${vm.allocationHistory!.length}d)',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: textPrimary),
+                    ),
+                    const SizedBox(height: 8),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 220),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: vm.allocationHistory!.length,
+                        itemBuilder: (context, idx) {
+                          final pt = vm.allocationHistory![idx];
+                          final fmt = formatAllocationHistoryRow(pt);
+                          final eqFrac = (pt.equityWeightPct.clamp(0.0, 100.0) / 100.0);
+                          final eqFlex = (eqFrac * 1000).round().clamp(0, 1000);
+                          final cashFlex = (1000 - eqFlex).clamp(0, 1000);
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        fmt.date,
+                                        style: TextStyle(fontSize: 11, color: textPrimary),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Flexible(
+                                      child: Text(
+                                        'Eq ${fmt.equityPctText} • Cash ${fmt.cashPctText} • ${fmt.totalValueText}',
+                                        style: TextStyle(fontSize: 11, color: textMuted),
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(4),
+                                  child: SizedBox(
+                                    height: 6,
+                                    child: Row(
+                                      children: [
+                                        if (eqFlex > 0)
+                                          Expanded(
+                                            flex: eqFlex,
+                                            child: Container(color: const Color(0xFF10B981)),
+                                          ),
+                                        if (cashFlex > 0)
+                                          Expanded(
+                                            flex: cashFlex,
+                                            child: Container(color: const Color(0xFF38BDF8)),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
-            child: Text(
-              'Allocation History: ${vm.allocationHistoryNote}',
-              style: TextStyle(fontSize: 12, color: textMuted),
+          ] else
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              margin: const EdgeInsets.only(bottom: 10),
+              decoration: BoxDecoration(
+                color: elevated,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: border),
+              ),
+              child: Text(
+                'Allocation History: ${vm.allocationHistoryNote}',
+                style: TextStyle(fontSize: 12, color: textMuted),
+              ),
             ),
-          ),
 
           Text(
             report!.disclaimer,
