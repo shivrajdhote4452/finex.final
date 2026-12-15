@@ -60,6 +60,15 @@ async def test_data_export_and_account_deletion_lifecycle(app):
         assert exp_data["user"]["email"] == email_a
         assert "password_hash" not in exp_res.text
         assert email_b not in exp_res.text
+        for section in (
+            "truncated",
+            "journal_entries",
+            "learning_progress",
+            "alert_events",
+            "allocation_snapshots",
+            "ask_finex_proposals",
+        ):
+            assert section in exp_data
 
         # 3. Wrong confirm rejected
         bad_del = await client.request("DELETE", "/api/v1/me/account", json={"confirm": "NOPE"}, headers=headers_a)
