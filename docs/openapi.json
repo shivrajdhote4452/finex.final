@@ -81,7 +81,7 @@
             "type": "integer"
           },
           "rule_type": {
-            "description": "'PRICE_ABOVE', 'PRICE_BELOW', 'PERCENT_CHANGE_UP', 'PERCENT_CHANGE_DOWN', 'CONCENTRATION_EXCEEDED', 'RISK_CHANGE'",
+            "description": "'PRICE_ABOVE', 'PRICE_BELOW', 'PERCENT_CHANGE_UP', 'PERCENT_CHANGE_DOWN', 'CONCENTRATION_EXCEEDED', 'RISK_CHANGE', 'RISK_MISMATCH', 'STALE_DATA', 'ORDER_EVENTS'",
             "title": "Rule Type",
             "type": "string"
           },
@@ -953,6 +953,67 @@
         "title": "OptionOrderSubmitRequest",
         "type": "object"
       },
+      "OptionsCoachRequest": {
+        "properties": {
+          "expiry_preference": {
+            "default": "NEAREST",
+            "enum": [
+              "NEAREST",
+              "NEXT"
+            ],
+            "title": "Expiry Preference",
+            "type": "string"
+          },
+          "max_loss_budget_inr": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 10000000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Max Loss Budget Inr"
+          },
+          "risk_appetite": {
+            "enum": [
+              "CONSERVATIVE",
+              "MODERATE",
+              "AGGRESSIVE"
+            ],
+            "title": "Risk Appetite",
+            "type": "string"
+          },
+          "underlying": {
+            "enum": [
+              "NIFTY",
+              "BANKNIFTY",
+              "FINNIFTY"
+            ],
+            "title": "Underlying",
+            "type": "string"
+          },
+          "view": {
+            "enum": [
+              "BULLISH",
+              "BEARISH",
+              "NEUTRAL"
+            ],
+            "title": "View",
+            "type": "string"
+          }
+        },
+        "required": [
+          "underlying",
+          "view",
+          "risk_appetite",
+          "max_loss_budget_inr"
+        ],
+        "title": "OptionsCoachRequest",
+        "type": "object"
+      },
       "OrderSubmitRequest": {
         "properties": {
           "idempotency_key": {
@@ -1039,6 +1100,24 @@
           "quantity"
         ],
         "title": "OrderSubmitRequest",
+        "type": "object"
+      },
+      "QuizSubmissionRequest": {
+        "properties": {
+          "answers": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Answers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "title": "QuizSubmissionRequest",
         "type": "object"
       },
       "ReplaySessionRequest": {
@@ -1412,12 +1491,16 @@
         "properties": {
           "shock_percentage": {
             "default": -15.0,
-            "description": "Hypothetical percentage shock (e.g. -15.0)",
+            "description": "Hypothetical percentage shock between -50.0 and 0.0 inclusive (e.g. -15.0)",
+            "maximum": 0.0,
+            "minimum": -50.0,
             "title": "Shock Percentage",
             "type": "number"
           },
           "target_sector": {
             "description": "Target sector (e.g. 'Information Technology', 'Energy & Petrochemicals')",
+            "maxLength": 100,
+            "minLength": 1,
             "title": "Target Sector",
             "type": "string"
           }
@@ -1520,6 +1603,79 @@
           "password"
         ],
         "title": "SignupRequest",
+        "type": "object"
+      },
+      "TradeJournalUpsertRequest": {
+        "properties": {
+          "confidence_level": {
+            "anyOf": [
+              {
+                "maximum": 5.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Level"
+          },
+          "pre_trade_notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pre Trade Notes"
+          },
+          "reflection": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reflection"
+          },
+          "strategy_type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "LEARNING",
+                  "DIVERSIFICATION",
+                  "CHART_PRACTICE",
+                  "SIMULATION",
+                  "OTHER"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Strategy Type"
+          },
+          "thesis": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thesis"
+          }
+        },
+        "title": "TradeJournalUpsertRequest",
         "type": "object"
       },
       "ValidationError": {
@@ -5375,6 +5531,479 @@
         ]
       }
     },
+    "/api/v1/journal/entries": {
+      "get": {
+        "operationId": "list_my_journal_entries_api_v1_journal_entries_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List My Journal Entries",
+        "tags": [
+          "Trade Journal"
+        ]
+      }
+    },
+    "/api/v1/journal/entries/by-order/{order_id}": {
+      "delete": {
+        "operationId": "delete_journal_entry_by_order_api_v1_journal_entries_by_order__order_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Journal Entry By Order",
+        "tags": [
+          "Trade Journal"
+        ]
+      },
+      "get": {
+        "operationId": "get_journal_entry_by_order_api_v1_journal_entries_by_order__order_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Journal Entry By Order",
+        "tags": [
+          "Trade Journal"
+        ]
+      },
+      "put": {
+        "operationId": "upsert_journal_entry_by_order_api_v1_journal_entries_by_order__order_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "order_id",
+            "required": true,
+            "schema": {
+              "title": "Order Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TradeJournalUpsertRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upsert Journal Entry By Order",
+        "tags": [
+          "Trade Journal"
+        ]
+      }
+    },
+    "/api/v1/learning/lessons/{lesson_id}": {
+      "get": {
+        "description": "Return lesson body and quiz questions/options WITHOUT correct_index or explanation.",
+        "operationId": "get_lesson_detail_api_v1_learning_lessons__lesson_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lesson_id",
+            "required": true,
+            "schema": {
+              "title": "Lesson Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Lesson Detail",
+        "tags": [
+          "Guided Learning Path"
+        ]
+      }
+    },
+    "/api/v1/learning/lessons/{lesson_id}/quiz": {
+      "post": {
+        "description": "Score a lesson quiz server-side, update attempts/best score, and mark COMPLETED if score >= 67.",
+        "operationId": "submit_lesson_quiz_api_v1_learning_lessons__lesson_id__quiz_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lesson_id",
+            "required": true,
+            "schema": {
+              "title": "Lesson Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuizSubmissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Submit Lesson Quiz",
+        "tags": [
+          "Guided Learning Path"
+        ]
+      }
+    },
+    "/api/v1/learning/lessons/{lesson_id}/start": {
+      "post": {
+        "description": "Mark a lesson IN_PROGRESS (idempotent; never downgrades COMPLETED).",
+        "operationId": "start_lesson_api_v1_learning_lessons__lesson_id__start_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "lesson_id",
+            "required": true,
+            "schema": {
+              "title": "Lesson Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Start Lesson",
+        "tags": [
+          "Guided Learning Path"
+        ]
+      }
+    },
+    "/api/v1/learning/path": {
+      "get": {
+        "description": "Return the full curriculum structure with the authenticated user's progress (no quiz answers).",
+        "operationId": "get_learning_path_api_v1_learning_path_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Learning Path",
+        "tags": [
+          "Guided Learning Path"
+        ]
+      }
+    },
     "/api/v1/market/history/{symbol}": {
       "get": {
         "description": "Fetch historical price bars from Angel One SmartAPI with database/provider cache fallback.",
@@ -6483,6 +7112,64 @@
         ]
       }
     },
+    "/api/v1/options/coach": {
+      "post": {
+        "description": "Return a deterministic, educational defined-risk options strategy plan.",
+        "operationId": "get_options_coach_plan_api_v1_options_coach_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OptionsCoachRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Options Coach Plan",
+        "tags": [
+          "Options Coach"
+        ]
+      }
+    },
     "/api/v1/paper-trading/account": {
       "get": {
         "description": "Fetch virtual account overview with equity, cash, and positions summary from PostgreSQL.",
@@ -6526,6 +7213,54 @@
           }
         },
         "summary": "Get Paper Account",
+        "tags": [
+          "Paper Trading (Simulated)"
+        ]
+      }
+    },
+    "/api/v1/paper-trading/analytics": {
+      "get": {
+        "description": "Retrieve educational FIFO trading analytics for the authenticated user's FILLED equity orders.",
+        "operationId": "get_trading_analytics_api_v1_paper_trading_analytics_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Trading Analytics",
         "tags": [
           "Paper Trading (Simulated)"
         ]
