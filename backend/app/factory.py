@@ -38,6 +38,7 @@ from backend.app.routers.risk import router as risk_router
 from backend.app.routers.sample import router as sample_router
 from backend.app.routers.spending import router as spending_router
 from backend.app.routers.tax_statement import router as tax_statement_router
+from backend.app.routers.user_privacy import router as user_privacy_router
 from backend.app.routers.watchlists import router as watchlists_router
 from fastapi import FastAPI
 from fastapi.exceptions import HTTPException as FastAPIHTTPException
@@ -216,6 +217,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     app.include_router(health_router, prefix=v1_prefix)
     app.include_router(auth_router, prefix=v1_prefix)
     app.include_router(users_router, prefix=v1_prefix)
+    app.include_router(user_privacy_router, prefix=v1_prefix)
     app.include_router(risk_router, prefix=v1_prefix)
     app.include_router(market_router, prefix=v1_prefix)
     app.include_router(backtester_router, prefix=v1_prefix)
