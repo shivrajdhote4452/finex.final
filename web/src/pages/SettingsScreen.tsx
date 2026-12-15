@@ -21,6 +21,48 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onSignOut }) => 
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
   const [pwError, setPwError] = useState<string | null>(null);
 
+  // Privacy & Account Deletion state
+  const [isExportingData, setIsExportingData] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [privacyError, setPrivacyError] = useState<string | null>(null);
+
+  const handleExportMyData = async () => {
+    if (isExportingData) return;
+    setIsExportingData(true);
+    setPrivacyError(null);
+    try {
+      const blob = await apiClient.privacy.exportMyData();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'finex_user_data_export.json';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      setPrivacyError(err?.message || 'Failed to export user data.');
+    } finally {
+      setIsExportingData(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (isDeletingAccount || deleteConfirmText !== 'DELETE') return;
+    setIsDeletingAccount(true);
+    setPrivacyError(null);
+    try {
+      await apiClient.privacy.deleteMyAccount('DELETE');
+      apiClient.setToken(null);
+      onSignOut();
+    } catch (err: any) {
+      setPrivacyError(err?.message || 'Failed to delete account.');
+    } finally {
+      setIsDeletingAccount(false);
+    }
+  };
+
   const handleReset = () => {
     resetAccount();
     setResetSuccess(true);
@@ -160,6 +202,55 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onSignOut }) => 
             >
               Sign Out of Session
             </button>
+
+            <div style={{ marginTop: '20px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--text-main)' }}>Privacy &amp; Account Data</div>
+              <button
+                type="button"
+                disabled={isExportingData}
+                onClick={handleExportMyData}
+                className="btn btn-secondary"
+                style={{ width: '100%', fontSize: '12px', padding: '8px', cursor: isExportingData ? 'not-allowed' : 'pointer' }}
+              >
+                {isExportingData ? 'Preparing Export...' : 'Download my data'}
+              </button>
+              <div style={{ padding: '10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-loss-border)', background: 'rgba(239, 68, 68, 0.06)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ fontSize: '11px', color: 'var(--color-loss)', fontWeight: 600 }}>
+                  Danger Zone: Paper-trading history, alerts, and profile data will be permanently removed.
+                </div>
+                <input
+                  type="text"
+                  aria-label="Type DELETE to confirm account deletion"
+                  placeholder="Type DELETE to confirm"
+                  value={deleteConfirmText}
+                  onChange={(e) => setDeleteConfirmText(e.target.value)}
+                  className="input"
+                  style={{ width: '100%', fontSize: '12px' }}
+                />
+                <button
+                  type="button"
+                  disabled={isDeletingAccount || deleteConfirmText !== 'DELETE'}
+                  onClick={handleDeleteAccount}
+                  style={{
+                    width: '100%',
+                    padding: '8px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--color-loss-border)',
+                    background: deleteConfirmText === 'DELETE' ? 'var(--color-loss)' : 'transparent',
+                    color: deleteConfirmText === 'DELETE' ? '#fff' : 'var(--color-loss)',
+                    fontSize: '12px',
+                    fontWeight: 600,
+                    cursor: isDeletingAccount || deleteConfirmText !== 'DELETE' ? 'not-allowed' : 'pointer',
+                    opacity: deleteConfirmText === 'DELETE' ? 1 : 0.6,
+                  }}
+                >
+                  {isDeletingAccount ? 'Deleting Account...' : 'Delete account'}
+                </button>
+              </div>
+              {privacyError && (
+                <div style={{ fontSize: '11px', color: 'var(--color-loss)' }}>{privacyError}</div>
+              )}
+            </div>
           </div>
         </div>
 

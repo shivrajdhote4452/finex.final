@@ -1460,6 +1460,29 @@ class ApiClient {
     },
   };
 
+  public privacy = {
+    exportMyData: async (): Promise<Blob> => {
+      const token = this.getToken();
+      const headers: Record<string, string> = {};
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+      const res = await fetch(`${getApiBaseUrl()}/me/data-export`, {
+        method: 'GET',
+        headers,
+      });
+      if (!res.ok) {
+        throw new ApiError(`Failed to export data (${res.status})`, res.status);
+      }
+      return res.blob();
+    },
+
+    deleteMyAccount: async (confirm: string) => {
+      return this.request<{ deleted: boolean }>('/me/account', {
+        method: 'DELETE',
+        body: JSON.stringify({ confirm }),
+      });
+    },
+  };
+
   public paperTrading = {
     getAccount: async () => {
       return this.request<{
